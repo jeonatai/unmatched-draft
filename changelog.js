@@ -11,8 +11,11 @@ const CHANGELOG = {
     versions: [
         {
             version: 'V0.9.8',
-            rev: 16, // aumente este número para a janela aparecer de novo para quem já viu esta versão
+            rev: 17, // aumente este número para a janela aparecer de novo para quem já viu esta versão
             items: [
+                { icon: '🔥', text: 'Os personagens mais usados e com mais vitórias agora aparecem com arte e chamas animadas no perfil do jogador.' },
+                { icon: '✏️', text: 'Toque no nome durante o combate para corrigir o jogador; a sala atualiza o nome para todos os dispositivos.' },
+                { icon: '🔤', text: 'Nomes digitados são completados e ajustados ao padrão do feed ao sair do campo, incluindo maiúsculas e acentos.' },
                 { icon: '👤', text: 'O ranking abre o perfil do jogador com partidas, personagem mais usado e personagem com mais vitórias.' },
                 { icon: '⌨️', text: 'Sugestões de jogadores aparecem como texto fantasma no campo; Tab ou → completa o nome.' },
                 { icon: '📱', text: 'Um unico botao do BG Stats detecta Android ou iPhone e prepara o arquivo no formato correspondente.' },

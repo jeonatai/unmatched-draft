@@ -584,6 +584,75 @@ button:disabled {
     letter-spacing: 0.3px;
 }
 
+.player-name-editable {
+    cursor: pointer;
+    border-bottom: 1px dotted rgba(164, 176, 190, 0.65);
+    padding: 3px 5px;
+    border-radius: 5px;
+    transition: color 0.15s ease, background 0.15s ease;
+}
+.player-name-editable::after { content: " ✎"; color: #d9a441; font-size: 0.9em; }
+.player-name-editable:hover,
+.player-name-editable:focus-visible {
+    color: #fff;
+    background: rgba(217, 164, 65, 0.12);
+    outline: none;
+}
+
+.player-name-editor-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 5000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    background: rgba(0, 0, 0, 0.78);
+    backdrop-filter: blur(5px);
+}
+.player-name-editor {
+    width: min(100%, 390px);
+    padding: 22px;
+    border: 1px solid #3a3a46;
+    border-radius: 18px;
+    background: #1e1e24;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.58);
+    text-align: left;
+}
+.player-name-editor-eyebrow {
+    display: block;
+    margin-bottom: 7px;
+    color: #ff5b70;
+    font-size: 10px;
+    font-weight: 900;
+    letter-spacing: 1.2px;
+}
+.player-name-editor h3 { margin: 0 0 7px; color: #fff; font-size: 19px; }
+.player-name-editor > p:not(.player-name-editor-error) {
+    margin: 0 0 16px;
+    color: #a4b0be;
+    font-size: 12px;
+    line-height: 1.45;
+}
+.player-name-editor-label {
+    display: block;
+    margin-bottom: 6px;
+    color: #d5d9e1;
+    font-size: 12px;
+    font-weight: 700;
+}
+.player-name-editor .text-input { margin: 0; padding: 12px; text-align: left; text-transform: none; letter-spacing: 0; }
+.player-name-editor .player-name-autocomplete { margin-bottom: 0; }
+.player-name-editor-error { min-height: 17px; margin: 6px 0 0; color: #ff7180; font-size: 11px; }
+.player-name-editor-actions { display: flex; gap: 9px; margin-top: 13px; }
+.player-name-editor-actions button { flex: 1; min-height: 44px; margin: 0; padding: 10px; font-size: 13px; }
+.player-name-editor-save { background: #ff4757; color: #fff; }
+.player-name-editor-save:disabled { opacity: 0.6; cursor: wait; }
+@media (max-width: 520px) {
+    .player-name-editor { padding: 18px; }
+    .player-name-editor-actions button { min-height: 42px; }
+}
+
 .matchup-odds-badge {
     margin-top: 2px;
     padding: 2px 10px;
@@ -1534,6 +1603,79 @@ button[style*="background-color"] { background-image: none; }
     font-size: 13px;
 }
 .player-detail-stat small { margin-top: 4px; }
+.player-detail-hero-art {
+    position: relative;
+    z-index: 0;
+    display: grid;
+    place-items: center;
+    isolation: isolate;
+    width: min(100%, 148px);
+    aspect-ratio: 0.72;
+    margin: 10px auto 8px;
+}
+.player-detail-hero-art > img {
+    position: relative;
+    z-index: 1;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    border-radius: 8px;
+    filter: drop-shadow(0 5px 9px rgba(0, 0, 0, 0.55));
+}
+.player-detail-hero-fallback {
+    position: relative;
+    z-index: 1;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 800;
+    text-align: center;
+}
+.player-detail-hero-flames {
+    position: absolute;
+    z-index: -1;
+    inset: 22% -14% -10%;
+    overflow: visible;
+    pointer-events: none;
+}
+.player-detail-hero-flames::before,
+.player-detail-hero-flames::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    filter: blur(8px) saturate(1.3);
+    transform-origin: 50% 100%;
+    pointer-events: none;
+}
+.player-detail-hero-flames::before {
+    background:
+        radial-gradient(ellipse 14% 56% at 8% 100%, rgba(255, 58, 24, 0.96) 0 38%, transparent 78%),
+        radial-gradient(ellipse 18% 72% at 27% 100%, rgba(255, 132, 18, 0.93) 0 36%, transparent 78%),
+        radial-gradient(ellipse 14% 60% at 48% 100%, rgba(255, 67, 25, 0.94) 0 38%, transparent 78%),
+        radial-gradient(ellipse 19% 76% at 68% 100%, rgba(255, 156, 24, 0.93) 0 36%, transparent 78%),
+        radial-gradient(ellipse 15% 58% at 91% 100%, rgba(255, 59, 25, 0.94) 0 38%, transparent 78%);
+    opacity: 0.88;
+    animation: playerProfileFlame 1.05s ease-in-out infinite alternate;
+}
+.player-detail-hero-flames::after {
+    inset: 15% -4% -2%;
+    background:
+        radial-gradient(ellipse 12% 54% at 18% 100%, rgba(255, 198, 36, 0.92) 0 34%, transparent 76%),
+        radial-gradient(ellipse 13% 68% at 41% 100%, rgba(255, 92, 18, 0.9) 0 34%, transparent 76%),
+        radial-gradient(ellipse 12% 56% at 62% 100%, rgba(255, 202, 40, 0.92) 0 34%, transparent 76%),
+        radial-gradient(ellipse 13% 66% at 82% 100%, rgba(255, 87, 19, 0.9) 0 34%, transparent 76%);
+    opacity: 0.8;
+    animation: playerProfileFlame 0.82s ease-in-out -0.35s infinite alternate-reverse;
+}
+@keyframes playerProfileFlame {
+    from { transform: translateY(4px) scaleX(0.94) scaleY(0.76) skewX(-2deg); opacity: 0.62; }
+    to { transform: translateY(-5px) scaleX(1.04) scaleY(1.08) skewX(2deg); opacity: 0.95; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .player-detail-hero-flames::before,
+    .player-detail-hero-flames::after { animation: none; }
+}
 .player-detail-match-heading {
     margin: 0 0 7px;
     color: #d9a441;

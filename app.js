@@ -566,6 +566,163 @@ function getPlayerDisplayName(role) {
     return gameState.playerNames[idx] || ('Jogador ' + role);
 }
 
+function getRoomPlayerNameIndex(role) {
+    if (!gameState || !gameState.playerNames) return -1;
+    const index = gameState.mode === 'team' && gameState.slotAssignments
+        ? Number(gameState.slotAssignments[role])
+        : Number(role) - 1;
+    return Number.isInteger(index) && index >= 0 ? index : -1;
+}
+
+function setPlayerNameEditable(element, source, index) {
+    if (!element) return;
+    element.classList.add('player-name-editable');
+    element.tabIndex = 0;
+    element.title = 'Clique no nome para corrigir';
+    element.setAttribute('aria-label', 'Corrigir nome de ' + element.textContent.trim());
+    if (element.dataset.playerNameEditable === 'true') return;
+    element.dataset.playerNameEditable = 'true';
+    const open = event => {
+        event.preventDefault();
+        event.stopPropagation();
+        openPlayerNameEditor(source, index, element.textContent.trim());
+    };
+    element.addEventListener('click', open);
+    element.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        open(event);
+    });
+}
+
+function closePlayerNameEditor(overlay) {
+    if (!overlay) return;
+    if (overlay._escapeHandler) document.removeEventListener('keydown', overlay._escapeHandler);
+    overlay.remove();
+}
+
+function openPlayerNameEditor(source, index, currentName) {
+    const existing = document.getElementById('player-name-editor-overlay');
+    if (existing) closePlayerNameEditor(existing);
+
+    const overlay = document.createElement('div');
+    overlay.id = 'player-name-editor-overlay';
+    overlay.className = 'player-name-editor-backdrop';
+    overlay.setAttribute('role', 'presentation');
+    overlay.addEventListener('click', event => {
+        if (event.target === overlay) closePlayerNameEditor(overlay);
+    });
+
+    const form = document.createElement('form');
+    form.className = 'player-name-editor';
+    form.setAttribute('role', 'dialog');
+    form.setAttribute('aria-modal', 'true');
+    form.setAttribute('aria-labelledby', 'player-name-editor-title');
+    form.addEventListener('click', event => event.stopPropagation());
+
+    const eyebrow = document.createElement('span');
+    eyebrow.className = 'player-name-editor-eyebrow';
+    eyebrow.textContent = '✏️ CORRIGIR JOGADOR';
+    const title = document.createElement('h3');
+    title.id = 'player-name-editor-title';
+    title.textContent = 'Ajustar nome da partida';
+    const description = document.createElement('p');
+    description.textContent = 'O nome corrigido será usado no combate e no registro da partida.';
+    const label = document.createElement('label');
+    label.className = 'player-name-editor-label';
+    label.htmlFor = 'player-name-editor-input';
+    label.textContent = 'Nome do jogador';
+    const input = document.createElement('input');
+    input.id = 'player-name-editor-input';
+    input.className = 'text-input name-input';
+    input.type = 'text';
+    input.maxLength = 40;
+    input.autocomplete = 'off';
+    input.value = currentName || '';
+    const error = document.createElement('p');
+    error.className = 'player-name-editor-error';
+    error.setAttribute('aria-live', 'polite');
+
+    const actions = document.createElement('div');
+    actions.className = 'player-name-editor-actions';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'btn-secondary';
+    cancel.textContent = 'Cancelar';
+    cancel.addEventListener('click', () => closePlayerNameEditor(overlay));
+    const save = document.createElement('button');
+    save.type = 'submit';
+    save.className = 'player-name-editor-save';
+    save.textContent = 'Salvar nome';
+    actions.append(cancel, save);
+    form.append(eyebrow, title, description, label, input, error, actions);
+    attachPlayerNameAutocomplete(input);
+
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const entered = input.value.trim().replace(/\s+/g, ' ');
+        if (!entered) {
+            error.textContent = 'Digite um nome para continuar.';
+            input.focus();
+            return;
+        }
+        const newName = findCanonicalPlayerName(entered, false) || input.dataset.playerSuggestion || entered;
+        save.disabled = true;
+        cancel.disabled = true;
+        save.textContent = 'Salvando...';
+        error.textContent = '';
+
+        try {
+            if (source === 'quick') {
+                const player = quickState?.players?.[Number(index)];
+                if (!player) throw new Error('Este jogador não está mais na partida.');
+                player.name = newName;
+                closePlayerNameEditor(overlay);
+                renderQuickCombat();
+                return;
+            }
+
+            if (!roomRef || !gameState) throw new Error('A sala não está conectada.');
+            const nameIndex = getRoomPlayerNameIndex(index);
+            if (nameIndex < 0) throw new Error('Não foi possível localizar este jogador na sala.');
+            const playerNames = Array.isArray(gameState.playerNames)
+                ? gameState.playerNames.slice()
+                : Object.values(gameState.playerNames || {});
+            const oldName = String(playerNames[nameIndex] || currentName || '').trim();
+            playerNames[nameIndex] = newName;
+            const updates = { playerNames };
+            const oldLogs = Array.isArray(gameState.combatLogs)
+                ? gameState.combatLogs
+                : Object.values(gameState.combatLogs || {});
+            let logsChanged = false;
+            const combatLogs = oldLogs.map(log => {
+                if (!log || String(log.winnerName || '').trim() !== oldName) return log;
+                logsChanged = true;
+                return { ...log, winnerName: newName };
+            });
+            if (logsChanged) updates.combatLogs = combatLogs;
+            await roomRef.update(updates);
+            gameState.playerNames = playerNames;
+            if (logsChanged) gameState.combatLogs = combatLogs;
+            closePlayerNameEditor(overlay);
+            if (document.getElementById('screen-combat')?.style.display === 'block') buildCombatInterface();
+        } catch (saveError) {
+            error.textContent = saveError?.message || 'Não foi possível salvar o nome. Tente novamente.';
+            save.disabled = false;
+            cancel.disabled = false;
+            save.textContent = 'Salvar nome';
+        }
+    });
+
+    overlay.appendChild(form);
+    document.body.appendChild(overlay);
+    overlay._escapeHandler = event => {
+        if (event.key === 'Escape') closePlayerNameEditor(overlay);
+    };
+    document.addEventListener('keydown', overlay._escapeHandler);
+    input.focus();
+    input.select();
+}
+
 function getMySlotFromNameIndex(nameIndex) {
     if (!gameState.slotAssignments) return null;
     for (const [slot, idx] of Object.entries(gameState.slotAssignments)) {
@@ -1981,6 +2138,8 @@ function buildCombatInterfaceInner() {
         document.getElementById('score-p2').innerText = gameState.p2Score;
         document.getElementById('score-p1-name').innerText = getPlayerDisplayName(1);
         document.getElementById('score-p2-name').innerText = getPlayerDisplayName(2);
+        setPlayerNameEditable(document.getElementById('score-p1-name'), 'room', 1);
+        setPlayerNameEditable(document.getElementById('score-p2-name'), 'room', 2);
 
         if (gameState.p1Score >= 2 || gameState.p2Score >= 2) {
             if (gameState.phase !== 'post-game') {
@@ -2011,10 +2170,12 @@ function buildCombatInterfaceInner() {
         const p1Tag = document.createElement('small');
         p1Tag.className = 'fighter-player-name';
         p1Tag.innerText = getPlayerDisplayName(1);
+        setPlayerNameEditable(p1Tag, 'room', 1);
         fP1.appendChild(p1Tag);
         const p2Tag = document.createElement('small');
         p2Tag.className = 'fighter-player-name';
         p2Tag.innerText = getPlayerDisplayName(2);
+        setPlayerNameEditable(p2Tag, 'room', 2);
         fP2.appendChild(p2Tag);
         renderMatchupOdds(fP1, gameState.p1Pick, fP2, gameState.p2Pick);
 
@@ -2044,6 +2205,7 @@ function buildCombatInterfaceInner() {
             fillCardContent(div, picks[slot]);
             const label = document.createElement('small');
             label.innerText = getPlayerDisplayName(slot);
+            setPlayerNameEditable(label, 'room', slot);
             div.appendChild(label);
             teamAFighters.appendChild(div);
         });
@@ -2054,6 +2216,7 @@ function buildCombatInterfaceInner() {
             fillCardContent(div, picks[slot]);
             const label = document.createElement('small');
             label.innerText = getPlayerDisplayName(slot);
+            setPlayerNameEditable(label, 'room', slot);
             div.appendChild(label);
             teamBFighters.appendChild(div);
         });
@@ -2127,10 +2290,12 @@ function buildCombatInterfaceInner() {
         const p1Tag2 = document.createElement('small');
         p1Tag2.className = 'fighter-player-name';
         p1Tag2.innerText = getPlayerDisplayName(1);
+        setPlayerNameEditable(p1Tag2, 'room', 1);
         fP1.appendChild(p1Tag2);
         const p2Tag2 = document.createElement('small');
         p2Tag2.className = 'fighter-player-name';
         p2Tag2.innerText = getPlayerDisplayName(2);
+        setPlayerNameEditable(p2Tag2, 'room', 2);
         fP2.appendChild(p2Tag2);
         renderMatchupOdds(fP1, gameState.p1CombatChoice, fP2, gameState.p2CombatChoice);
 
@@ -2695,7 +2860,12 @@ function openAddMatchScreen() {
     ['add-match-p1-name', 'add-match-p1-hero', 'add-match-p2-name', 'add-match-p2-hero',
      'add-match-a1-name', 'add-match-a1-hero', 'add-match-a2-name', 'add-match-a2-hero',
      'add-match-b1-name', 'add-match-b1-hero', 'add-match-b2-name', 'add-match-b2-hero'
-    ].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+    ].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.value = '';
+        if (el.dataset.playerAutocomplete === 'true') updatePlayerNameGhost(el);
+    });
 
     document.querySelector('input[name="add-match-mode"][value="1v1"]').checked = true;
     updateAddMatchModeUI();
@@ -2813,6 +2983,29 @@ function normalizePlayerAutocompleteText(value) {
     return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
 }
 
+function findCanonicalPlayerName(value, allowPrefix) {
+    const normalized = normalizePlayerAutocompleteText(String(value || "").trim().replace(/\s+/g, " "));
+    if (!normalized) return null;
+    const exact = knownPlayerNameSuggestions.find(name => normalizePlayerAutocompleteText(name) === normalized);
+    if (exact) return exact;
+    if (!allowPrefix) return null;
+    return knownPlayerNameSuggestions.find(name => normalizePlayerAutocompleteText(name).startsWith(normalized)) || null;
+}
+
+function completePlayerNameInput(input, allowPrefix) {
+    if (!input) return;
+    const original = input.value;
+    const cleaned = original.trim().replace(/\s+/g, " ");
+    const canonical = findCanonicalPlayerName(cleaned, allowPrefix);
+    const finalValue = canonical || cleaned;
+    if (input.value !== finalValue) {
+        input.value = finalValue;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+    } else {
+        updatePlayerNameGhost(input);
+    }
+}
+
 function updatePlayerNameGhost(input) {
     const wrapper = input?.closest(".player-name-autocomplete");
     const ghost = wrapper?.querySelector(".player-name-ghost");
@@ -2849,13 +3042,16 @@ function attachPlayerNameAutocomplete(input) {
     if (!input || input.dataset.playerAutocomplete === "true") return;
     input.removeAttribute("list");
     input.setAttribute("autocomplete", "off");
+    input.classList.add("name-input");
 
     const parent = input.parentNode;
     if (!parent) return;
     const wrapper = document.createElement("div");
     wrapper.className = "player-name-autocomplete";
     wrapper.style.marginTop = input.style.marginTop || "";
+    wrapper.style.marginBottom = input.style.marginBottom || "";
     input.style.marginTop = "0";
+    input.style.marginBottom = "0";
     const ghost = document.createElement("div");
     ghost.className = "player-name-ghost";
     ghost.setAttribute("aria-hidden", "true");
@@ -2873,10 +3069,12 @@ function attachPlayerNameAutocomplete(input) {
     input.addEventListener("keyup", () => updatePlayerNameGhost(input));
     input.addEventListener("click", () => updatePlayerNameGhost(input));
     input.addEventListener("select", () => updatePlayerNameGhost(input));
+    input.addEventListener("blur", () => completePlayerNameInput(input, true));
     input.addEventListener("keydown", event => {
         const candidate = input.dataset.playerSuggestion;
-        if (!candidate || (event.key !== "Tab" && event.key !== "ArrowRight")) return;
-        if (event.key === "ArrowRight" && (input.selectionStart !== input.value.length || input.selectionEnd !== input.value.length)) return;
+        if (event.key === "Tab") return;
+        if (!candidate || event.key !== "ArrowRight") return;
+        if (input.selectionStart !== input.value.length || input.selectionEnd !== input.value.length) return;
         event.preventDefault();
         input.value = candidate;
         input.setSelectionRange(candidate.length, candidate.length);
@@ -2891,6 +3089,20 @@ function refreshPlayerNameSuggestions() {
         .sort((a, b) => b.games - a.games || a.name.localeCompare(b.name, "pt-BR"))
         .map(player => player.name);
     document.querySelectorAll(".player-name-autocomplete input").forEach(updatePlayerNameGhost);
+}
+
+function initializeExistingPlayerNameAutocomplete() {
+    [
+        "add-match-p1-name", "add-match-p2-name", "add-match-a1-name",
+        "add-match-a2-name", "add-match-b1-name", "add-match-b2-name",
+        "me-name1", "me-name2"
+    ].forEach(id => attachPlayerNameAutocomplete(document.getElementById(id)));
+}
+
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initializeExistingPlayerNameAutocomplete, { once: true });
+} else {
+    initializeExistingPlayerNameAutocomplete();
 }
 
 function attachFeedListener() {
@@ -3077,13 +3289,36 @@ function createPlayerProfilePanel(playerName) {
         card.className = "player-detail-stat";
         const title = document.createElement("span");
         title.textContent = label;
+        const art = document.createElement("div");
+        art.className = "player-detail-hero-art";
+        art.setAttribute("aria-hidden", "true");
+        const flames = document.createElement("span");
+        flames.className = "player-detail-hero-flames";
+        flames.setAttribute("aria-hidden", "true");
+        art.appendChild(flames);
+        const hero = character && PERSONAGENS.find(item =>
+            normalizePlayerProfileName(item.nome) === normalizePlayerProfileName(character.name)
+        );
+        if (hero?.img) {
+            const image = document.createElement("img");
+            image.src = hero.img;
+            image.alt = "";
+            image.loading = "lazy";
+            image.decoding = "async";
+            art.appendChild(image);
+        } else {
+            const fallback = document.createElement("span");
+            fallback.className = "player-detail-hero-fallback";
+            fallback.textContent = character ? character.name : "🎴";
+            art.appendChild(fallback);
+        }
         const value = document.createElement("strong");
         value.textContent = character ? character.name : "Sem dados";
         const detail = document.createElement("small");
         detail.textContent = character
             ? extra(character)
             : "Os personagens aparecerão nas próximas partidas.";
-        card.append(title, value, detail);
+        card.append(title, art, value, detail);
         return card;
     };
     stats.append(
@@ -4035,6 +4270,8 @@ async function openMatchEdit(postId) {
         const p1 = parts[0] || {}, p2 = parts[1] || {};
         document.getElementById('me-name1').value = p1.name || '';
         document.getElementById('me-name2').value = p2.name || '';
+        updatePlayerNameGhost(document.getElementById('me-name1'));
+        updatePlayerNameGhost(document.getElementById('me-name2'));
         fillHeroSelect(document.getElementById('me-hero1'), p1.hero || (combat && combat.p1Hero) || '');
         fillHeroSelect(document.getElementById('me-hero2'), p2.hero || (combat && combat.p2Hero) || '');
         const isDraw = !parts.some(p => p && p.won) && parts.some(p => p && p.note && /empate/i.test(p.note));
@@ -6263,11 +6500,13 @@ function renderQuickCombat() {
         const p1NameTag = document.createElement('small');
         p1NameTag.className = 'fighter-player-name';
         p1NameTag.innerText = p1.name;
+        setPlayerNameEditable(p1NameTag, 'quick', p1idx);
         fP1.appendChild(p1NameTag);
 
         const p2NameTag = document.createElement('small');
         p2NameTag.className = 'fighter-player-name';
         p2NameTag.innerText = p2.name;
+        setPlayerNameEditable(p2NameTag, 'quick', p2idx);
         fP2.appendChild(p2NameTag);
         renderMatchupOdds(fP1, p1.hero, fP2, p2.hero);
 
@@ -6308,6 +6547,7 @@ function renderQuickCombat() {
             const nameEl = document.createElement('span');
             nameEl.className = 'br-card-name';
             nameEl.innerText = p.name;
+            setPlayerNameEditable(nameEl, 'quick', idx);
             card.appendChild(nameEl);
 
             const heroEl = document.createElement('span');
@@ -6345,6 +6585,7 @@ function renderQuickCombat() {
             fillCardContent(div, p.hero);
             const label = document.createElement('small');
             label.innerText = p.name;
+            setPlayerNameEditable(label, 'quick', i);
             div.appendChild(label);
             fightersA.appendChild(div);
         });
@@ -6356,6 +6597,7 @@ function renderQuickCombat() {
             fillCardContent(div, p.hero);
             const label = document.createElement('small');
             label.innerText = p.name;
+            setPlayerNameEditable(label, 'quick', i);
             div.appendChild(label);
             fightersB.appendChild(div);
         });
