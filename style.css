@@ -1634,8 +1634,8 @@ button[style*="background-color"] { background-image: none; }
 .player-detail-hero-flames {
     position: absolute;
     z-index: -1;
-    inset: 22% -14% -10%;
-    overflow: visible;
+    inset: 22% -14% 10%;
+    overflow: hidden;
     pointer-events: none;
 }
 .player-detail-hero-flames::before,
