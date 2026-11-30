@@ -540,17 +540,7 @@ function updateRoomHeader() {
     }
 }
 
-function addHeroFlameEffect(card) {
-    if (!card || card.querySelector('.game-card-flames')) return;
-    card.classList.add('hero-flame-card');
-    const flames = document.createElement('span');
-    flames.className = 'player-detail-hero-flames game-card-flames';
-    flames.setAttribute('aria-hidden', 'true');
-    card.appendChild(flames);
-}
-
 function fillCardContent(div, char) {
-    addHeroFlameEffect(div);
     if (char.img) {
         let img = document.createElement('img');
         img.className = 'card-image';
@@ -3302,10 +3292,12 @@ function createPlayerProfilePanel(playerName) {
         const art = document.createElement("div");
         art.className = "player-detail-hero-art";
         art.setAttribute("aria-hidden", "true");
-        const flames = document.createElement("span");
-        flames.className = "player-detail-hero-flames";
-        flames.setAttribute("aria-hidden", "true");
-        art.appendChild(flames);
+        if (character && label === "Mais vitórias com") {
+            const flames = document.createElement("span");
+            flames.className = "player-detail-hero-flames";
+            flames.setAttribute("aria-hidden", "true");
+            art.appendChild(flames);
+        }
         const hero = character && PERSONAGENS.find(item =>
             normalizePlayerProfileName(item.nome) === normalizePlayerProfileName(character.name)
         );
@@ -6546,7 +6538,6 @@ function renderQuickCombat() {
             const card = document.createElement('button');
             card.type = 'button';
             card.className = 'br-card player-' + ((i % 10) + 1);
-            addHeroFlameEffect(card);
 
             if (p.hero.img) {
                 const img = document.createElement('img');
