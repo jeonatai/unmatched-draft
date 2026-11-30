@@ -1420,6 +1420,164 @@ button[style*="background-color"] { background-image: none; }
     text-align: left;
 }
 
+
+/* Autocompletar nomes: completação fantasma dentro do próprio campo */
+.player-name-autocomplete {
+    position: relative;
+    display: block;
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    margin-bottom: 0;
+    background: #1e1e24;
+    border: 2px solid #2f3542;
+    border-radius: 10px;
+}
+.player-name-autocomplete:focus-within {
+    border-color: #596579;
+    box-shadow: 0 0 0 2px rgba(89, 101, 121, 0.2);
+}
+.player-name-autocomplete > .name-input {
+    position: relative;
+    z-index: 2;
+    display: block;
+    width: 100%;
+    margin: 0;
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    outline: none;
+}
+.player-name-ghost {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    padding: 0 14px;
+    color: transparent;
+    font: inherit;
+    font-size: 16px;
+    line-height: normal;
+    letter-spacing: normal;
+    text-align: left;
+    white-space: pre;
+    pointer-events: none;
+}
+.player-name-ghost[hidden] { display: none; }
+.player-name-ghost-typed { color: transparent; }
+.player-name-ghost-suffix { color: #747d8c; }
+
+/* Perfil expandido no ranking de jogadores */
+.rank-row-expandable { cursor: pointer; }
+.rank-row-expandable:focus-visible {
+    outline: 2px solid #ff4757;
+    outline-offset: 2px;
+}
+.rank-row-expandable[aria-expanded="true"] { border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; }
+.player-detail-panel {
+    margin: -2px 0 4px;
+    padding: 13px;
+    background: #1a1a20;
+    border: 1px solid #343440;
+    border-radius: 12px;
+    text-align: left;
+}
+.player-detail-summary {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+.player-detail-summary h3 {
+    margin: 0;
+    color: #fff;
+    font-size: 15px;
+}
+.player-detail-summary > span,
+.player-detail-stat small,
+.player-detail-match-meta,
+.player-detail-empty {
+    color: #a4b0be;
+    font-size: 11px;
+}
+.player-detail-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 13px;
+}
+.player-detail-stat {
+    min-width: 0;
+    padding: 10px;
+    background: #22222a;
+    border: 1px solid #30303a;
+    border-radius: 10px;
+}
+.player-detail-stat > span,
+.player-detail-stat strong,
+.player-detail-stat small {
+    display: block;
+}
+.player-detail-stat > span {
+    margin-bottom: 5px;
+    color: #a4b0be;
+    font-size: 10px;
+    font-weight: 700;
+}
+.player-detail-stat strong {
+    overflow-wrap: anywhere;
+    color: #fff;
+    font-size: 13px;
+}
+.player-detail-stat small { margin-top: 4px; }
+.player-detail-match-heading {
+    margin: 0 0 7px;
+    color: #d9a441;
+    font-size: 12px;
+}
+.player-detail-matches {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+.player-detail-match {
+    min-width: 0;
+    padding: 9px 10px;
+    background: #22222a;
+    border: 1px solid #30303a;
+    border-radius: 9px;
+}
+.player-detail-match > strong {
+    display: block;
+    color: #fff;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+.player-detail-match-meta { margin-top: 4px; }
+.player-detail-match-heroes {
+    margin-top: 6px;
+    color: #d3d8e1;
+    font-size: 11px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.player-detail-empty { margin: 0; }
+.player-detail-more {
+    min-height: 38px;
+    margin-top: 9px;
+    padding: 8px 12px;
+    font-size: 12px;
+}
+@media (max-width: 520px) {
+    .player-detail-panel { padding: 10px; }
+    .player-detail-stats { gap: 6px; }
+    .player-detail-stat { padding: 8px; }
+}
+
 .rank-row {
     display: flex;
     align-items: center;

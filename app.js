@@ -706,11 +706,12 @@ function buildNameInputs(count, mode, keepValues) {
         const input = document.createElement('input');
         input.type = 'text';
         input.className = 'text-input name-input';
-        input.setAttribute('list', 'player-name-suggestions');
+        input.removeAttribute('list');
         input.placeholder = 'Jogador ' + (i + 1);
         input.value = previous[i] || '';
         input.dataset.index = i;
         row.appendChild(input);
+        attachPlayerNameAutocomplete(input);
 
         if (showCafe) {
             const label = document.createElement('label');
@@ -2806,18 +2807,90 @@ let playerRankHiddenRef = null;
 let playerRankingHiddenNames = new Set();
 let allPostsData = {};
 
-function refreshPlayerNameSuggestions() {
-    const datalist = document.getElementById("player-name-suggestions");
-    if (!datalist) return;
-    const knownPlayers = computePlayerRanking(allPostsData)
-        .filter(player => !/^Jogador\s+\d+$/i.test(player.name))
-        .sort((a, b) => b.games - a.games || a.name.localeCompare(b.name, "pt-BR"));
-    datalist.innerHTML = "";
-    knownPlayers.forEach(player => {
-        const option = document.createElement("option");
-        option.value = player.name;
-        datalist.appendChild(option);
+let knownPlayerNameSuggestions = [];
+
+function normalizePlayerAutocompleteText(value) {
+    return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+}
+
+function updatePlayerNameGhost(input) {
+    const wrapper = input?.closest(".player-name-autocomplete");
+    const ghost = wrapper?.querySelector(".player-name-ghost");
+    if (!input || !ghost) return;
+
+    const value = input.value;
+    const caretAtEnd = input.selectionStart === value.length && input.selectionEnd === value.length;
+    if (!value || !caretAtEnd) {
+        ghost.hidden = true;
+        delete input.dataset.playerSuggestion;
+        return;
+    }
+
+    const prefix = normalizePlayerAutocompleteText(value);
+    const candidate = knownPlayerNameSuggestions.find(name => {
+        const normalized = normalizePlayerAutocompleteText(name);
+        return normalized.startsWith(prefix) && normalized.length > prefix.length;
     });
+    if (!candidate) {
+        ghost.hidden = true;
+        delete input.dataset.playerSuggestion;
+        return;
+    }
+
+    const typed = ghost.querySelector(".player-name-ghost-typed");
+    const suffix = ghost.querySelector(".player-name-ghost-suffix");
+    typed.textContent = value;
+    suffix.textContent = candidate.slice(value.length);
+    ghost.hidden = false;
+    input.dataset.playerSuggestion = candidate;
+}
+
+function attachPlayerNameAutocomplete(input) {
+    if (!input || input.dataset.playerAutocomplete === "true") return;
+    input.removeAttribute("list");
+    input.setAttribute("autocomplete", "off");
+
+    const parent = input.parentNode;
+    if (!parent) return;
+    const wrapper = document.createElement("div");
+    wrapper.className = "player-name-autocomplete";
+    wrapper.style.marginTop = input.style.marginTop || "";
+    input.style.marginTop = "0";
+    const ghost = document.createElement("div");
+    ghost.className = "player-name-ghost";
+    ghost.setAttribute("aria-hidden", "true");
+    const typed = document.createElement("span");
+    typed.className = "player-name-ghost-typed";
+    const suffix = document.createElement("span");
+    suffix.className = "player-name-ghost-suffix";
+    ghost.append(typed, suffix);
+    wrapper.appendChild(ghost);
+
+    parent.insertBefore(wrapper, input);
+    wrapper.appendChild(input);
+    input.dataset.playerAutocomplete = "true";
+    input.addEventListener("input", () => updatePlayerNameGhost(input));
+    input.addEventListener("keyup", () => updatePlayerNameGhost(input));
+    input.addEventListener("click", () => updatePlayerNameGhost(input));
+    input.addEventListener("select", () => updatePlayerNameGhost(input));
+    input.addEventListener("keydown", event => {
+        const candidate = input.dataset.playerSuggestion;
+        if (!candidate || (event.key !== "Tab" && event.key !== "ArrowRight")) return;
+        if (event.key === "ArrowRight" && (input.selectionStart !== input.value.length || input.selectionEnd !== input.value.length)) return;
+        event.preventDefault();
+        input.value = candidate;
+        input.setSelectionRange(candidate.length, candidate.length);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    updatePlayerNameGhost(input);
+}
+
+function refreshPlayerNameSuggestions() {
+    knownPlayerNameSuggestions = computePlayerRanking(allPostsData)
+        .filter(player => !/^Jogador\s+\d+$/i.test(player.name))
+        .sort((a, b) => b.games - a.games || a.name.localeCompare(b.name, "pt-BR"))
+        .map(player => player.name);
+    document.querySelectorAll(".player-name-autocomplete input").forEach(updatePlayerNameGhost);
 }
 
 function attachFeedListener() {
@@ -2919,45 +2992,245 @@ function renderHiddenPlayerNames() {
         list.appendChild(row);
     });
 }
+let expandedPlayerName = null;
+let playerDetailMatchLimit = 10;
+
+function normalizePlayerProfileName(value) {
+    return String(value || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("pt-BR");
+}
+
+function playerPostParticipants(post) {
+    return Array.isArray(post?.participants) ? post.participants : Object.values(post?.participants || {});
+}
+
+function playerPostCombats(post) {
+    return Array.isArray(post?.combats) ? post.combats : Object.values(post?.combats || {});
+}
+
+function getPlayerProfileData(playerName) {
+    const wantedName = normalizePlayerProfileName(playerName);
+    const characterStats = new Map();
+    const matches = [];
+
+    const recordCharacter = (heroName, won) => {
+        const name = String(heroName || "").trim();
+        if (!name || name === "?") return;
+        const row = characterStats.get(name) || { name, plays: 0, wins: 0 };
+        row.plays++;
+        if (won) row.wins++;
+        characterStats.set(name, row);
+    };
+
+    Object.entries(allPostsData || {}).forEach(([postId, post]) => {
+        if (!post || post.hidden) return;
+        const participants = playerPostParticipants(post);
+        const playerIndex = participants.findIndex(participant =>
+            normalizePlayerProfileName(participant?.name) === wantedName
+        );
+        if (playerIndex < 0) return;
+
+        const participant = participants[playerIndex];
+        const combats = playerPostCombats(post);
+        let combatHeroCount = 0;
+        combats.forEach(combat => {
+            const hero = playerIndex === 0 ? combat?.p1Hero : (playerIndex === 1 ? combat?.p2Hero : null);
+            if (!hero || String(hero).trim() === "?") return;
+            const winner = normalizePlayerProfileName(combat?.winnerName);
+            const wonCombat = winner ? winner === wantedName : post.mode !== "bestof3" && !!participant.won;
+            recordCharacter(hero, wonCombat);
+            combatHeroCount++;
+        });
+        if (!combatHeroCount) recordCharacter(participant.hero, !!participant.won);
+
+        matches.push({ postId, post, participant, participants, playerIndex, combats });
+    });
+
+    matches.sort((a, b) => (Number(b.post.timestamp) || 0) - (Number(a.post.timestamp) || 0));
+    const characters = [...characterStats.values()].sort((a, b) =>
+        b.plays - a.plays || b.wins - a.wins || a.name.localeCompare(b.name, "pt-BR")
+    );
+    const bestCharacter = [...characterStats.values()].sort((a, b) =>
+        b.wins - a.wins || b.plays - a.plays || a.name.localeCompare(b.name, "pt-BR")
+    )[0] || null;
+    return { matches, characters, mostUsed: characters[0] || null, bestCharacter };
+}
+
+function createPlayerProfilePanel(playerName) {
+    const data = getPlayerProfileData(playerName);
+    const panel = document.createElement("section");
+    panel.className = "player-detail-panel";
+    panel.setAttribute("aria-label", "Partidas e personagens de " + playerName);
+
+    const summary = document.createElement("div");
+    summary.className = "player-detail-summary";
+    const heading = document.createElement("h3");
+    heading.textContent = "Perfil de " + playerName;
+    const count = document.createElement("span");
+    count.textContent = data.matches.length + (data.matches.length === 1 ? " partida registrada" : " partidas registradas");
+    summary.append(heading, count);
+    panel.appendChild(summary);
+
+    const stats = document.createElement("div");
+    stats.className = "player-detail-stats";
+    const createStat = (label, character, extra) => {
+        const card = document.createElement("div");
+        card.className = "player-detail-stat";
+        const title = document.createElement("span");
+        title.textContent = label;
+        const value = document.createElement("strong");
+        value.textContent = character ? character.name : "Sem dados";
+        const detail = document.createElement("small");
+        detail.textContent = character
+            ? extra(character)
+            : "Os personagens aparecerão nas próximas partidas.";
+        card.append(title, value, detail);
+        return card;
+    };
+    stats.append(
+        createStat("Personagem mais usado", data.mostUsed, character =>
+            character.plays + (character.plays === 1 ? " partida" : " partidas")
+        ),
+        createStat("Mais vitórias com", data.bestCharacter, character =>
+            character.wins + (character.wins === 1 ? " vitória" : " vitórias") + " · " + character.plays + " usos"
+        )
+    );
+    panel.appendChild(stats);
+
+    const matchesHeading = document.createElement("h4");
+    matchesHeading.className = "player-detail-match-heading";
+    matchesHeading.textContent = "Partidas no site";
+    panel.appendChild(matchesHeading);
+
+    const matchList = document.createElement("div");
+    matchList.className = "player-detail-matches";
+    const visibleMatches = data.matches.slice(0, playerDetailMatchLimit);
+    visibleMatches.forEach(({ post, participant, participants, playerIndex, combats }) => {
+        const card = document.createElement("article");
+        card.className = "player-detail-match";
+        const title = document.createElement("strong");
+        const hasWinner = participants.some(player => player?.won);
+        const isDraw = !hasWinner && participants.some(player => /empate/i.test(player?.note || ""));
+        const result = participant.won ? "Vitória" : (isDraw ? "Empate" : "Derrota");
+        const opponents = participants
+            .filter((player, index) => index !== playerIndex && player?.name)
+            .map(player => player.name);
+        title.textContent = result + (opponents.length ? " · vs " + opponents.join(", ") : "");
+        const meta = document.createElement("div");
+        meta.className = "player-detail-match-meta";
+        const date = post.timestamp ? formatTimestamp(post.timestamp) : "Data não informada";
+        const durationMs = Number(post.durationMs) || combats.reduce((sum, combat) => sum + (Number(combat?.durationMs) || 0), 0);
+        const mapNames = [...new Set(combats.map(combat => String(combat?.mapName || "").trim()).filter(Boolean))];
+        const metaParts = [date];
+        if (durationMs > 0) metaParts.push(formatDuration(durationMs));
+        if (mapNames.length) metaParts.push(mapNames.join(", "));
+        meta.textContent = metaParts.join(" · ");
+
+        const roundLines = combats.map((combat, index) => {
+            const hero = playerIndex === 0 ? combat?.p1Hero : (playerIndex === 1 ? combat?.p2Hero : null);
+            const opponentHero = playerIndex === 0 ? combat?.p2Hero : (playerIndex === 1 ? combat?.p1Hero : null);
+            if (!hero && !opponentHero) return "";
+            const round = combat?.round || index + 1;
+            const winner = normalizePlayerProfileName(combat?.winnerName);
+            let line = "Combate " + round + ": " + (hero || participant.hero || "?");
+            if (opponentHero) line += " vs " + opponentHero;
+            if (winner) line += winner === normalizePlayerProfileName(participant.name) ? " · venceu" : " · perdeu";
+            return line;
+        }).filter(Boolean);
+        if (!roundLines.length) {
+            const ownHero = participant.hero || "?";
+            const opponentHeroes = participants
+                .filter((player, index) => index !== playerIndex)
+                .map(player => player?.hero)
+                .filter(hero => hero && hero !== "?");
+            roundLines.push(ownHero + (opponentHeroes.length ? " vs " + opponentHeroes.join(", ") : ""));
+        }
+
+        const matchup = document.createElement("div");
+        matchup.className = "player-detail-match-heroes";
+        matchup.textContent = roundLines.join("  |  ");
+        card.append(title, meta, matchup);
+        matchList.appendChild(card);
+    });
+    if (!data.matches.length) {
+        const empty = document.createElement("p");
+        empty.className = "player-detail-empty";
+        empty.textContent = "Nenhuma partida registrada para este jogador.";
+        matchList.appendChild(empty);
+    }
+    panel.appendChild(matchList);
+
+    if (data.matches.length > visibleMatches.length) {
+        const more = document.createElement("button");
+        more.type = "button";
+        more.className = "player-detail-more";
+        more.textContent = "Mostrar mais partidas";
+        more.addEventListener("click", () => {
+            playerDetailMatchLimit += 10;
+            renderPlayerRanking();
+        });
+        panel.appendChild(more);
+    }
+    return panel;
+}
+
 function renderPlayerRanking() {
-    const list = document.getElementById('player-rank-list');
+    const list = document.getElementById("player-rank-list");
     if (!list) return;
-    const q = (document.getElementById('player-rank-filter')?.value || '').trim().toLocaleLowerCase();
+    const q = (document.getElementById("player-rank-filter")?.value || "").trim().toLocaleLowerCase();
     const rows = computePlayerRanking(allPostsData).filter(r => !q || r.name.toLocaleLowerCase().includes(q));
-    const medals = { 1: '🥇', 2: '🥈', 3: '🥉' };
-    list.innerHTML = '';
+    const medals = { 1: "🥇", 2: "🥈", 3: "🥉" };
+    list.innerHTML = "";
     if (!rows.length) {
         list.innerHTML = '<p class="waiting-text">Ainda não há jogadores no feed que correspondam à busca.</p>';
         updatePlayerMergeSelectionCount();
         return;
     }
     rows.forEach(r => {
-        const row = document.createElement('div');
-        row.className = 'rank-row' + (r.rank <= 3 ? ' r' + r.rank : '');
-        const pos = document.createElement('div');
-        pos.className = 'rank-pos';
-        pos.innerText = medals[r.rank] || ('#' + r.rank);
-        const info = document.createElement('div');
-        info.className = 'rank-info';
-        const name = document.createElement('div');
-        name.className = 'rank-name';
+        const row = document.createElement("div");
+        row.className = "rank-row" + (r.rank <= 3 ? " r" + r.rank : "") + (playerMergeModeActive ? "" : " rank-row-expandable");
+        const isExpanded = !playerMergeModeActive && expandedPlayerName === r.name;
+        row.setAttribute("aria-expanded", String(isExpanded));
+        if (!playerMergeModeActive) {
+            row.setAttribute("role", "button");
+            row.tabIndex = 0;
+            const toggleProfile = event => {
+                if (event.target.closest(".player-merge-select")) return;
+                expandedPlayerName = isExpanded ? null : r.name;
+                playerDetailMatchLimit = 10;
+                renderPlayerRanking();
+            };
+            row.addEventListener("click", toggleProfile);
+            row.addEventListener("keydown", event => {
+                if (event.key !== "Enter" && event.key !== " ") return;
+                if (event.target !== row) return;
+                event.preventDefault();
+                toggleProfile(event);
+            });
+        }
+        const pos = document.createElement("div");
+        pos.className = "rank-pos";
+        pos.innerText = medals[r.rank] || ("#" + r.rank);
+        const info = document.createElement("div");
+        info.className = "rank-info";
+        const name = document.createElement("div");
+        name.className = "rank-name";
         name.innerText = r.name;
-        const record = document.createElement('div');
-        record.className = 'rank-record';
-        record.innerText = `${r.wins}V · ${r.losses}D · ${r.draws}E · ${r.games} ${r.games === 1 ? 'partida' : 'partidas'}`;
+        const record = document.createElement("div");
+        record.className = "rank-record";
+        record.innerText = r.wins + "V · " + r.losses + "D · " + r.draws + "E · " + r.games + " " + (r.games === 1 ? "partida" : "partidas");
         info.append(name, record);
-        const pct = document.createElement('div');
-        pct.className = 'rank-pct';
-        pct.innerText = r.rating + '%';
-        const realPct = document.createElement('small');
-        realPct.className = 'rank-real-pct';
-        realPct.innerText = 'real ' + r.pct + '%';
+        const pct = document.createElement("div");
+        pct.className = "rank-pct";
+        pct.innerText = r.rating + "%";
+        const realPct = document.createElement("small");
+        realPct.className = "rank-real-pct";
+        realPct.innerText = "real " + r.pct + "%";
         pct.appendChild(realPct);
-        const bar = document.createElement('div');
-        bar.className = 'rank-bar';
-        const fill = document.createElement('i');
-        fill.style.width = r.rating + '%';
-        fill.style.background = r.rating >= 60 ? '#2ecc71' : (r.rating >= 45 ? '#f1c40f' : '#ff4757');
+        const bar = document.createElement("div");
+        bar.className = "rank-bar";
+        const fill = document.createElement("i");
+        fill.style.width = r.rating + "%";
+        fill.style.background = r.rating >= 60 ? "#2ecc71" : (r.rating >= 45 ? "#f1c40f" : "#ff4757");
         bar.appendChild(fill);
         pct.appendChild(bar);
         if (playerMergeModeActive) {
@@ -2979,9 +3252,11 @@ function renderPlayerRanking() {
         }
         row.append(pos, info, pct);
         list.appendChild(row);
+        if (isExpanded) list.appendChild(createPlayerProfilePanel(r.name));
     });
     updatePlayerMergeSelectionCount();
 }
+
 
 document.getElementById('btn-go-player-rank')?.addEventListener('click', () => {
     showScreen('screen-player-rank');
@@ -5732,12 +6007,13 @@ function buildQuickNameInputs(count) {
         const input = document.createElement('input');
         input.type = 'text';
         input.className = 'text-input name-input quick-name-input';
-        input.setAttribute('list', 'player-name-suggestions');
+        input.removeAttribute('list');
         input.placeholder = 'Jogador ' + (i + 1);
         input.value = previous[i] || '';
         input.dataset.index = i;
         if (i > 0) input.style.marginTop = '10px';
         container.appendChild(input);
+        attachPlayerNameAutocomplete(input);
     }
 }
 

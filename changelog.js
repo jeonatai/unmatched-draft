@@ -11,8 +11,10 @@ const CHANGELOG = {
     versions: [
         {
             version: 'V0.9.8',
-            rev: 15, // aumente este número para a janela aparecer de novo para quem já viu esta versão
+            rev: 16, // aumente este número para a janela aparecer de novo para quem já viu esta versão
             items: [
+                { icon: '👤', text: 'O ranking abre o perfil do jogador com partidas, personagem mais usado e personagem com mais vitórias.' },
+                { icon: '⌨️', text: 'Sugestões de jogadores aparecem como texto fantasma no campo; Tab ou → completa o nome.' },
                 { icon: '📱', text: 'Um unico botao do BG Stats detecta Android ou iPhone e prepara o arquivo no formato correspondente.' },
                 { icon: '🛠️', text: 'A exportacao Android agora inclui as datas exigidas nos dados das expansoes.' },
                 { icon: '📐', text: 'Os botoes e a navegacao da tela inicial e do feed ficaram mais compactos no celular.' },
