@@ -901,7 +901,10 @@ function getSelectedMode() {
 }
 
 function getNameInputs() {
-    return Array.from(document.querySelectorAll('.name-input')).map(inp => inp.value.trim() || inp.placeholder);
+    // Só os campos da configuração da sala: antes pegava TODO .name-input da página
+    // (inclusive os da tela "Adicionar partida"), e a Melhor de 3 acabava com nomes de sobra.
+    const container = document.getElementById('player-names-inputs');
+    return Array.from(container.querySelectorAll('.name-input')).map(inp => inp.value.trim() || inp.placeholder);
 }
 
 // ============================================================
