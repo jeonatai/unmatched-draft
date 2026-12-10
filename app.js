@@ -84,6 +84,7 @@ const MAPAS_GRANDES = [
     { nome: "sunnydale", img: "maps/grande/sunnydale-high.webp", tamanho: "grande" },
     { nome: "The Bronze", img: "maps/grande/the-bronze.webp", tamanho: "grande" },
     { nome: "Streets of Novigrad", img: "maps/grande/streets-of-novigrad.webp", tamanho: "grande" }
+    { nome: "Navy Pier", img: "maps/grande/navy-pier.webp", tamanho: "grande" }
 ];
 
 const MAPAS_PEQUENOS = [
