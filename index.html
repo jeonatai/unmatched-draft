@@ -24,7 +24,7 @@
     <meta name="twitter:title" content="Unmatched Draft — Sorteio e Draft Online para Unmatched">
     <meta name="twitter:description" content="Sorteie heróis, monte salas e organize partidas de Unmatched online, de graça, com amigos.">
 
-    <link rel="stylesheet" href="style.css?v=20261127j">
+    <link rel="stylesheet" href="style.css?v=20261128a">
 </head>
 <body class="is-home-screen">
 
@@ -373,6 +373,20 @@
         </div>
 
         <!-- TELA: Escolher caixas -->
+        <!-- TELA: Roleta de personagens -->
+        <div id="screen-roll" class="screen" style="display: none;">
+            <h1>🎰 Sorteio de Heróis</h1>
+            <p id="roll-subtitle" class="roll-subtitle"></p>
+            <div id="roll-window" class="roll-window">
+                <img id="roll-img" class="roll-img" alt="" decoding="async">
+                <div id="roll-name" class="roll-name">—</div>
+            </div>
+            <div id="roll-chips" class="roll-chips"></div>
+            <p id="roll-waiting" class="waiting-text" style="display: none;"></p>
+            <button id="btn-roll-stop" class="btn-roll-stop">🛑 Parar sorteio</button>
+            <button id="btn-roll-auto" class="btn-secondary">⚡ Sortear o resto automaticamente</button>
+        </div>
+
         <div id="screen-box-select" class="screen" style="display: none;">
             <h1>📦 Caixas</h1>
             <p>Toque nas caixas que vão ser usadas. Os personagens delas entram no sorteio.</p>
@@ -657,8 +671,8 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
     <script src="firebase-config.js"></script>
     <script src="boxes.js?v=1"></script>
-    <script src="app.js?v=20261127o"></script>
-    <script src="changelog.js?v=098q"></script>
+    <script src="app.js?v=20261216a"></script>
+    <script src="changelog.js?v=099a"></script>
 </body>
 </html>
 

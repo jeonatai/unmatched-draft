@@ -2250,3 +2250,56 @@ button:focus-visible { outline-color: #ff6b81; }
     #screen-combat #matchup-1v1 .fighter-card .matchup-odds-badge { padding: 3px 7px; font-size: 11px; }
 }
 
+
+
+/* ==========================================================================
+   ROLETA DE PERSONAGENS
+   ========================================================================== */
+.roll-subtitle { font-size: 14px; color: #a4b0be; margin-bottom: 14px; min-height: 20px; }
+
+.roll-window {
+    width: min(260px, 72%);
+    margin: 0 auto 14px;
+    padding: 10px;
+    background: #16161a;
+    border: 3px solid #3b3b46;
+    border-radius: 16px;
+    transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.roll-window.rolling { border-color: #ff4757; box-shadow: 0 0 18px rgba(255, 71, 87, 0.35); }
+.roll-window.landed {
+    border-color: #2ecc71;
+    box-shadow: 0 0 26px rgba(46, 204, 113, 0.55);
+    animation: rollPop 0.35s ease-out;
+}
+@keyframes rollPop { 0% { transform: scale(0.94); } 60% { transform: scale(1.04); } 100% { transform: scale(1); } }
+
+.roll-img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 5 / 7;
+    object-fit: contain;
+    border-radius: 10px;
+    background: #101014;
+}
+.roll-name { margin-top: 8px; min-height: 38px; font-size: 15px; font-weight: 800; color: #fff; line-height: 1.25; display: flex; align-items: center; justify-content: center; text-align: center; }
+
+.roll-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 14px; }
+.roll-chip {
+    display: flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px;
+    background: #1e1e24; border: 1px dashed #3b3b46;
+    font-size: 12px; font-weight: 700; color: #747d8c;
+}
+.roll-chip.done { border: 1px solid rgba(46, 204, 113, 0.6); color: #ced6e0; background: rgba(46, 204, 113, 0.1); }
+.roll-chip img { width: 22px; height: 22px; border-radius: 6px; object-fit: cover; }
+
+.btn-roll-stop { background-color: #e74c3c; min-height: 58px; font-size: 18px; margin-bottom: 4px; }
+
+#offline-banner {
+    position: fixed; left: 0; right: 0; top: 0; z-index: 4000;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
+    background: #e67e22; color: #fff; font-size: 13px; font-weight: 700; text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) { .roll-window.landed { animation: none; } }

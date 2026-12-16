@@ -10,10 +10,19 @@ const CHANGELOG = {
     title: 'Novidades da atualização',
     versions: [
         {
-            version: 'V0.9.8',
-            rev: 18, // aumente este número para a janela aparecer de novo para quem já viu esta versão
+            version: 'V0.9.9',
+            rev: 1, // aumente este número para a janela aparecer de novo para quem já viu esta versão
             items: [
-                { icon: '🛠️', text: 'Correção de bugs.' }
+                { icon: '🗺️', text: 'Novo mapa grande: Navy Pier. Ele já entra no sorteio de mapas.' }
+            ]
+        },
+        {
+            version: 'V0.9.8',
+            rev: 19, // aumente este número para a janela aparecer de novo para quem já viu esta versão
+            items: [
+                { icon: '🛠️', text: 'Correção de bugs.' },
+                { icon: '🎰', text: 'Novo sorteio de personagens com roleta: todos os heróis passam rápido na caixa (0,1 s cada) e, ao tocar em "Parar sorteio", o herói que está na tela é o sorteado. Vale em todos os modos: combate único, melhor de 3, equipes e Sorteio Rápido.' },
+                { icon: '🔒', text: 'Fim da partida: quando um jogador marca o vencedor, a partida é encerrada para todos e já vai para o feed na hora, sem depender do outro aparelho. Também aparece um aviso quando falta internet.' }
             ]
         }
     ]

@@ -78,6 +78,7 @@ const MAPAS_GRANDES = [
     { nome: "Marmoreal", img: "maps/grande/marmoreal.webp", tamanho: "grande" },
     { nome: "McMinnville OR", img: "maps/grande/mcminnville-or.webp", tamanho: "grande" },
     { nome: "Naglfar", img: "maps/grande/naglfar.webp", tamanho: "grande" },
+    { nome: "Navy Pier", img: "maps/grande/navy-pier.webp", tamanho: "grande" },
     { nome: "Point Pleasant", img: "maps/grande/point-pleasant.webp", tamanho: "grande" },
     { nome: "Sarpedon", img: "maps/grande/sarpedon.webp", tamanho: "grande" },
     { nome: "Soho", img: "maps/grande/soho.webp", tamanho: "grande" },
@@ -330,6 +331,7 @@ async function getActiveRoomHeroNames() {
             addArr(room.p1Used);
             addArr(room.p2Used);
             addArr(room.teamPool);
+            if (room.roll && room.roll.picks) Object.values(room.roll.picks).forEach(addHero);
             if (room.teamPicks) Object.values(room.teamPicks).forEach(addHero);
             if (room.cafePicks) {
                 Object.values(room.cafePicks).forEach(v => {
@@ -396,10 +398,7 @@ async function buildDealUpdates(data) {
             updates.cafePicks = null;
             updates.cafeResolving = null;
         } else {
-            const drawn = await drawHeroes(4, [], [], data.heroPool);
-            updates.phase = 'single-pick';
-            updates.p1Cards = drawn.slice(0, 2);
-            updates.p2Cards = drawn.slice(2, 4);
+            Object.assign(updates, await startRoomRoll(data, 'single', [1, 1, 2, 2], 'single-pick'));
         }
     } else if (data.mode === 'bestof3') {
         Object.assign(updates, buildBestOf3State());
@@ -408,14 +407,367 @@ async function buildDealUpdates(data) {
             updates.cafePicks = null;
             updates.cafeResolving = null;
         } else {
-            const drawn = await drawHeroes(8, [], [], data.heroPool);
-            updates.phase = 'phase1-j1-save';
-            updates.p1Cards = drawn.slice(0, 4);
-            updates.p2Cards = drawn.slice(4, 8);
+            Object.assign(updates, await startRoomRoll(data, 'b3', [1, 1, 1, 1, 2, 2, 2, 2], 'phase1-j1-save'));
         }
     }
     return updates;
 }
+
+// ============================================================
+// ROLETA DE PERSONAGENS
+// ============================================================
+// Em vez de sortear tudo de uma vez, a sala entra na fase "roll": todos os heróis
+// elegíveis (as caixas escolhidas, sem os que estão em uso em outras salas e
+// sem os já escolhidos à mão pelo "café com leite") passam na caixa de
+// personagens, trocando a cada 0,1 s. Quando o jogador toca em "Parar sorteio",
+// o herói que está na tela é o sorteado. A ordem em que os heróis passam
+// (o "anel") é embaralhada com o gerador seguro, e cada herói já sorteado
+// sai da roleta, então ninguém recebe o mesmo herói.
+const ROLL_STEP_MS = 100;     // troca de herói a cada 0,1 s
+const ROLL_LAND_MS = 1100;    // tempo que o herói sorteado fica em destaque
+
+function heroObjectByName(name) {
+    return PERSONAGENS.find(p => p.nome === name) || null;
+}
+
+// Anel = lista embaralhada de todos os heróis que podem sair
+function buildRollRing(slotCount, excludeNames, mandatoryNames, poolNames) {
+    const mandatory = new Set(mandatoryNames || []);
+    const allowed = poolNames && poolNames.length ? new Set(poolNames) : null;
+    const available = PERSONAGENS.filter(p => !mandatory.has(p.nome) && (!allowed || allowed.has(p.nome)));
+    let pool = available;
+    if (excludeNames && excludeNames.length) {
+        const soft = new Set(excludeNames);
+        const filtered = available.filter(p => !soft.has(p.nome));
+        if (filtered.length >= slotCount) pool = filtered;
+    }
+    return shuffleArray(pool).map(p => p.nome);
+}
+
+// slotRoles: de quem é cada "vaga" de herói, na ordem (ex: [1,1,2,2])
+function makeRoll(kind, slotRoles, next, ring) {
+    return {
+        id: Date.now().toString(36) + secureRandomInt(1000000).toString(36),
+        kind, next, ring,
+        slots: slotRoles.map((role, i) => ({ key: 's' + i, role }))
+    };
+}
+
+async function startRoomRoll(data, kind, slotRoles, next, opts) {
+    opts = opts || {};
+    const otherRoomHeroes = await getActiveRoomHeroNames();
+    const ring = buildRollRing(slotRoles.length, [...otherRoomHeroes, ...(opts.exclude || [])], opts.mandatory, data.heroPool);
+    return { phase: 'roll', roll: makeRoll(kind, slotRoles, next, ring) };
+}
+
+// Quando todas as vagas foram sorteadas: entrega as cartas e segue o fluxo normal
+function finalizeRollUpdates(room) {
+    const roll = room.roll;
+    const picks = roll.picks || {};
+    const updates = { phase: roll.next };
+    if (roll.kind === 'team') {
+        updates.teamPool = roll.slots.map(s => heroObjectByName(picks[s.key]));
+    } else {
+        const byRole = {};
+        roll.slots.forEach(s => { (byRole[s.role] = byRole[s.role] || []).push(heroObjectByName(picks[s.key])); });
+        Object.entries(byRole).forEach(([role, heroes]) => { updates['p' + role + 'Cards'] = heroes; });
+    }
+    return updates;
+}
+
+// Aplica uma parada da roleta à sala (roda dentro de uma transaction).
+// Se outro aparelho levou esse mesmo herói no mesmo instante, cai no próximo
+// herói livre do anel. Devolve null se a parada não vale mais.
+function applyRollPick(room, slotKey, heroName) {
+    const roll = room && room.roll;
+    if (!room || room.phase !== 'roll' || !roll || !roll.ring) return null;
+    const picks = roll.picks || {};
+    if (!(roll.slots || []).some(s => s.key === slotKey) || picks[slotKey]) return null;
+
+    const taken = new Set(Object.values(picks));
+    const ring = roll.ring;
+    const start = Math.max(0, ring.indexOf(heroName));
+    let chosen = null;
+    for (let k = 0; k < ring.length; k++) {
+        const candidate = ring[(start + k) % ring.length];
+        if (!taken.has(candidate)) { chosen = candidate; break; }
+    }
+    if (!chosen) return null;
+
+    const next = { ...room, roll: { ...roll, picks: { ...picks, [slotKey]: chosen } } };
+    if (Object.keys(next.roll.picks).length >= roll.slots.length) {
+        Object.assign(next, finalizeRollUpdates(next));
+        delete next.roll;
+    }
+    return { room: next, hero: chosen };
+}
+
+// ---------- tela da roleta ----------
+const rollUi = {
+    rollId: null, timer: null, t0: 0, offset: 0, shown: null,
+    ring: [], taken: new Set(), busy: false, landing: false, deferred: false,
+    slotKey: null, remainingKeys: () => [], pickFn: null, refresh: null, local: null
+};
+const rollImageCache = new Set();
+
+function rollEl(id) { return document.getElementById(id); }
+function rollSleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+
+function preloadRollImages(names) {
+    names.forEach(name => {
+        if (rollImageCache.has(name)) return;
+        rollImageCache.add(name);
+        const hero = heroObjectByName(name);
+        if (hero && hero.img) { const im = new Image(); im.decoding = 'async'; im.src = hero.img; }
+    });
+}
+
+function showRollHero(name, landed) {
+    const hero = name ? heroObjectByName(name) : null;
+    const img = rollEl('roll-img');
+    if (hero && hero.img) {
+        if (img.getAttribute('src') !== hero.img) img.setAttribute('src', hero.img);
+        img.style.visibility = 'visible';
+    } else {
+        img.style.visibility = 'hidden';
+    }
+    rollEl('roll-name').innerText = name || '—';
+    rollEl('roll-window').classList.toggle('landed', !!landed);
+}
+
+function rollAvailable() { return rollUi.ring.filter(h => !rollUi.taken.has(h)); }
+
+function paintRoll() {
+    const avail = rollAvailable();
+    if (!avail.length) return;
+    const tick = Math.floor((performance.now() - rollUi.t0) / ROLL_STEP_MS);
+    rollUi.shown = avail[(rollUi.offset + tick) % avail.length];
+    showRollHero(rollUi.shown, false);
+}
+
+function startRollCycle() {
+    if (rollUi.timer || !rollUi.ring.length) return;
+    rollUi.t0 = performance.now();
+    rollUi.offset = secureRandomInt(rollUi.ring.length);   // cada aparelho começa num ponto diferente
+    paintRoll();
+    rollUi.timer = setInterval(paintRoll, ROLL_STEP_MS);
+    rollEl('roll-window').classList.add('rolling');
+}
+
+function stopRollCycle() {
+    if (rollUi.timer) { clearInterval(rollUi.timer); rollUi.timer = null; }
+    const win = document.getElementById('roll-window');
+    if (win) win.classList.remove('rolling');
+}
+
+function syncRollCycle(canStop) {
+    if (canStop && !rollUi.landing && !rollUi.busy) startRollCycle();
+    else if (!canStop && !rollUi.landing) stopRollCycle();
+}
+
+function updateRollScreen(m) {
+    rollEl('roll-subtitle').innerText = m.subtitle || '';
+
+    const chips = rollEl('roll-chips');
+    chips.innerHTML = '';
+    (m.chips || []).forEach(c => {
+        const chip = document.createElement('div');
+        chip.className = 'roll-chip' + (c.hero ? ' done' : '');
+        const hero = c.hero ? heroObjectByName(c.hero) : null;
+        if (hero && hero.img) {
+            const im = document.createElement('img');
+            im.src = hero.img;
+            im.alt = '';
+            im.decoding = 'async';
+            chip.appendChild(im);
+        }
+        const text = document.createElement('span');
+        text.innerText = c.hero ? c.hero : c.label;
+        chip.appendChild(text);
+        chips.appendChild(chip);
+    });
+
+    const waiting = rollEl('roll-waiting');
+    waiting.style.display = m.waiting ? 'block' : 'none';
+    waiting.innerText = m.waiting || '';
+
+    rollEl('btn-roll-stop').style.display = m.canStop ? 'block' : 'none';
+    rollEl('btn-roll-stop').disabled = rollUi.busy;
+    rollEl('btn-roll-auto').style.display = m.canStop ? 'block' : 'none';
+    rollEl('btn-roll-auto').disabled = rollUi.busy;
+}
+
+// Sorteio em sala: cada jogador sorteia os próprios heróis no seu aparelho
+function renderRoll() {
+    showScreen('screen-roll');
+    syncMyRole();
+    const roll = gameState.roll;
+    if (!roll || !roll.slots) {
+        stopRollCycle();
+        updateRollScreen({ subtitle: 'Preparando o sorteio...', chips: [], waiting: '⏳ Aguarde um instante...', canStop: false });
+        return;
+    }
+
+    if (rollUi.rollId !== roll.id) {
+        stopRollCycle();
+        Object.assign(rollUi, {
+            rollId: roll.id, ring: roll.ring || [], busy: false, landing: false, local: null,
+            pickFn: pickRoomSlot, refresh: () => { if (gameState && gameState.phase === 'roll') renderRoll(); }
+        });
+        preloadRollImages(rollUi.ring);
+        showRollHero(null);
+    }
+
+    const picks = roll.picks || {};
+    rollUi.taken = new Set(Object.values(picks));
+    const mine = roll.slots.filter(s => s.role === myRole);
+    const remaining = mine.filter(s => !picks[s.key]);
+    rollUi.slotKey = remaining.length ? remaining[0].key : null;
+    rollUi.remainingKeys = () => remaining.map(s => s.key);
+
+    const others = [...new Set(roll.slots.filter(s => s.role !== myRole).map(s => s.role))];
+    const pendingOthers = others.filter(role => roll.slots.some(s => s.role === role && !picks[s.key]));
+
+    let subtitle, waiting = '';
+    if (!mine.length) {
+        subtitle = 'Os heróis estão sendo sorteados pelos jogadores.';
+        waiting = '⏳ Aguardando o sorteio...';
+    } else if (remaining.length) {
+        subtitle = (mine.length > 1 ? 'Seu herói ' + (mine.length - remaining.length + 1) + ' de ' + mine.length + ': ' : '') +
+            'toque em "Parar sorteio" quando quiser.';
+    } else {
+        subtitle = '✅ Seus heróis foram sorteados!';
+        waiting = pendingOthers.length
+            ? '⏳ Aguardando ' + pendingOthers.map(r => getPlayerDisplayName(r)).join(', ') + '...'
+            : '⏳ Começando...';
+    }
+
+    updateRollScreen({
+        subtitle,
+        chips: mine.map((s, i) => ({ label: 'Herói ' + (i + 1), hero: picks[s.key] || null })),
+        waiting,
+        canStop: remaining.length > 0
+    });
+    syncRollCycle(remaining.length > 0);
+}
+
+// Uma parada da roleta, gravada na sala por transaction (devolve o herói que caiu)
+function pickRoomSlot(slotKey, hero) {
+    return new Promise((resolve, reject) => {
+        let landed = null;
+        roomRef.transaction(current => {
+            if (current === null) return null;        // sem cópia local: o servidor manda a versão real e roda de novo
+            const result = applyRollPick(current, slotKey, hero);
+            if (!result) return;                      // vaga já sorteada / fase mudou: cancela
+            landed = result.hero;
+            return result.room;
+        }, (error, committed) => {
+            if (error) reject(error);
+            else resolve(committed ? landed : null);
+        });
+    });
+}
+
+async function onRollStop() {
+    if (rollUi.busy || rollUi.landing || !rollUi.shown || !rollUi.slotKey) return;
+    const slotKey = rollUi.slotKey;
+    const hero = rollUi.shown;
+    rollUi.busy = true;
+    stopRollCycle();
+    showRollHero(hero, false);
+    rollEl('btn-roll-stop').disabled = true;
+    rollEl('btn-roll-auto').disabled = true;
+
+    let landed = null;
+    try {
+        landed = await rollUi.pickFn(slotKey, hero);
+    } catch (e) {
+        alert('Não foi possível registrar o sorteio. Verifique sua internet e tente de novo.');
+    }
+    rollUi.busy = false;
+
+    if (landed) {
+        rollUi.taken.add(landed);
+        showRollHero(landed, true);
+        rollUi.landing = true;
+        await rollSleep(ROLL_LAND_MS);
+        rollUi.landing = false;
+    }
+    finishRollLanding();
+}
+
+// Sorteia automaticamente as vagas que ainda faltam (atalho, sem roleta)
+async function onRollAuto() {
+    if (rollUi.busy || rollUi.landing) return;
+    rollUi.busy = true;
+    stopRollCycle();
+    updateRollScreenButtonsDisabled();
+    for (const key of rollUi.remainingKeys()) {
+        const avail = rollAvailable();
+        if (!avail.length) break;
+        const hero = avail[secureRandomInt(avail.length)];
+        let landed = null;
+        try { landed = await rollUi.pickFn(key, hero); } catch (e) { break; }
+        if (landed) { rollUi.taken.add(landed); showRollHero(landed, true); await rollSleep(350); }
+    }
+    rollUi.busy = false;
+    finishRollLanding();
+}
+
+function updateRollScreenButtonsDisabled() {
+    rollEl('btn-roll-stop').disabled = true;
+    rollEl('btn-roll-auto').disabled = true;
+}
+
+// Depois do destaque do herói: redesenha a tela (ou segue o jogo, se já acabou)
+function finishRollLanding() {
+    if (rollUi.deferred) {            // a fase mudou enquanto o último herói estava em destaque
+        rollUi.deferred = false;
+        if (gameState) renderGame();
+        return;
+    }
+    if (rollUi.refresh) rollUi.refresh();
+}
+
+// Sorteio local (Sorteio Rápido): um aparelho sorteia o herói de cada jogador, em ordem
+function startLocalRoll(ring, slots, onDone) {
+    stopRollCycle();
+    const picks = {};
+    Object.assign(rollUi, {
+        rollId: 'local-' + Date.now(), ring, taken: new Set(), busy: false, landing: false, deferred: false,
+        pickFn: (key, hero) => { picks[key] = hero; rollUi.taken.add(hero); return Promise.resolve(hero); },
+        refresh: () => renderLocalRoll(),
+        local: { slots, picks, onDone }
+    });
+    preloadRollImages(ring);
+    showRollHero(null);
+    showScreen('screen-roll');
+    renderLocalRoll();
+}
+
+function renderLocalRoll() {
+    const L = rollUi.local;
+    if (!L) return;
+    const remaining = L.slots.filter(s => !L.picks[s.key]);
+    if (!remaining.length) {
+        stopRollCycle();
+        rollUi.local = null;
+        L.onDone(L.picks);
+        return;
+    }
+    rollUi.slotKey = remaining[0].key;
+    rollUi.remainingKeys = () => L.slots.filter(s => !L.picks[s.key]).map(s => s.key);
+    updateRollScreen({
+        subtitle: 'Herói de ' + remaining[0].label + ' (' + (L.slots.length - remaining.length + 1) + ' de ' + L.slots.length + '): toque em "Parar sorteio".',
+        chips: L.slots.map(s => ({ label: s.label, hero: L.picks[s.key] || null })),
+        waiting: '',
+        canStop: true
+    });
+    syncRollCycle(true);
+}
+
+document.getElementById('btn-roll-stop')?.addEventListener('click', onRollStop);
+document.getElementById('btn-roll-auto')?.addEventListener('click', onRollAuto);
 
 function generateRoomId() {
     return Math.random().toString(36).substring(2, 8).toUpperCase();
@@ -480,6 +832,8 @@ function showScreen(id) {
 // (mesma limpeza do botão "Voltar ao Início"). Fora disso, só mostra a tela
 // anterior que está no histórico.
 window.addEventListener('popstate', (e) => {
+    stopRollCycle();
+    rollUi.local = null;
     const editModal = document.getElementById('match-edit-modal');
     if (editModal) editModal.style.display = 'none';
     const target = (e.state && e.state.appScreen) || 'screen-home';
@@ -834,6 +1188,8 @@ document.getElementById('btn-finish-bestof3')?.addEventListener('click', () => {
 function goHome() {
     stopCombatTimerDisplay();
     if (roomRef) roomRef.off();
+    stopRollCycle();
+    rollUi.local = null;
     hideRerollUI();
     roomId = null;
     myRole = null;
@@ -997,7 +1353,7 @@ function buildBestOf3State() {
 
 function buildTeamDraftState(excludeNames, poolNames) {
     return {
-        teamPool: drawUniqueHeroes(12, excludeNames, null, poolNames),
+        teamPool: null,   // sorteado na roleta, depois da formação das equipes
         teamPicks: { 1: null, 2: null, 3: null, 4: null },
         teamBans: []
     };
@@ -1165,6 +1521,14 @@ function renderGame() {
 
     const phase = gameState.phase;
 
+    // Roleta de personagens (sorteio por toque em "Parar sorteio")
+    if (phase !== 'roll') stopRollCycle();
+    if (rollUi.landing && phase !== 'roll') { rollUi.deferred = true; return; }   // deixa o último herói em destaque
+    if (phase === 'roll') {
+        renderRoll();
+        return;
+    }
+
     if (phase === 'lobby') {
         if (gameState.mode === 'team' && myNameIndex === null) {
             renderNameClaim();
@@ -1230,11 +1594,23 @@ function renderGame() {
 // assim que o estado final chega do Firebase (em qualquer dispositivo).
 function finishRoomMatch(updates) {
     if (!roomRef || !gameState || gameState.phase === 'post-game') return;
+    // A chave do post e a hora do fim são definidas aqui, junto com o resultado,
+    // para que QUALQUER aparelho consiga publicar exatamente o mesmo post.
+    const postKey = db.ref('posts').push().key;
+    const finishedAt = Date.now();
     // Grava todos os dados finais de uma vez. A transação impede dois
     // aparelhos que escolheram quase juntos de sobrescreverem o resultado.
     roomRef.transaction(current => {
-        if (!current || current.phase === 'post-game') return;
-        return { ...current, ...updates, phase: 'post-game' };
+        if (current === null) return null;           // sem cópia local: o servidor manda a versão real e roda de novo
+        if (current.phase === 'post-game') return;   // outro aparelho já encerrou
+        return { ...current, ...updates, phase: 'post-game', postKey, finishedAt };
+    }, (error, committed) => {
+        if (error) {
+            alert('Não foi possível encerrar a partida agora. Verifique sua internet e toque no vencedor de novo.');
+            return;
+        }
+        // Já publica no feed sem depender do outro aparelho abrir a tela final
+        if (committed) postMatchAutomatically();
     });
 }
 
@@ -1328,9 +1704,8 @@ async function claimName(nameIndex) {
             3: shuffledIndices[2],
             4: shuffledIndices[3]
         };
-        const otherRoomHeroes = await getActiveRoomHeroNames();
         updates.phase = 'team-assignment';
-        updates.teamPool = drawUniqueHeroes(12, otherRoomHeroes, null, gameState.heroPool);
+        updates.teamPool = null;
         updates.teamPicks = { 1: null, 2: null, 3: null, 4: null };
         updates.teamBans = [];
     }
@@ -1404,8 +1779,16 @@ function renderTeamAssignment() {
     display.appendChild(teamBDiv);
 }
 
-document.getElementById('btn-continue-team')?.addEventListener('click', () => {
-    roomRef.update({ phase: 'team-ban-j4' });
+// "Continuar" na tela das equipes: abre a roleta dos 12 heróis (3 para cada jogador).
+// A transaction garante que só um clique cria a roleta, mesmo com vários jogadores tocando.
+document.getElementById('btn-continue-team')?.addEventListener('click', async () => {
+    if (!roomRef || !gameState || gameState.phase !== 'team-assignment') return;
+    const rollStart = await startRoomRoll(gameState, 'team', [1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4], 'team-ban-j4');
+    roomRef.transaction(current => {
+        if (current === null) return null;
+        if (current.phase !== 'team-assignment') return;
+        return { ...current, ...rollStart };
+    });
 });
 
 // ============================================================
@@ -1608,29 +1991,30 @@ async function finalizeCafePickIfNeeded() {
         const chosenNames = new Set();
         cafeRoles.forEach(r => (cafePicks[r] || []).forEach(h => chosenNames.add(h.nome)));
 
-        // Os já escolhidos pelos café com leite nunca podem sair (obrigatório);
+        // Os já escolhidos pelos café com leite nunca podem sair da roleta (obrigatório);
         // evitar heróis de outras salas é só preferência.
-        const drawn = drawUniqueHeroes(needed, otherRoomHeroes, Array.from(chosenNames), gameState.heroPool);
-
         const updates = {};
-        let idx = 0;
-        normalRoles.forEach(r => {
-            updates['p' + r + 'Cards'] = drawn.slice(idx, idx + perPlayer);
-            idx += perPlayer;
-        });
+        const nextPhase = isB3 ? 'phase1-j1-save' : 'single-pick';
+        const slotRoles = normalRoles.flatMap(r => Array(perPlayer).fill(r));
+
+        if (slotRoles.length) {
+            const ring = buildRollRing(needed, otherRoomHeroes, Array.from(chosenNames), gameState.heroPool);
+            updates.phase = 'roll';
+            updates.roll = makeRoll(isB3 ? 'b3' : 'single', slotRoles, nextPhase, ring);
+        } else {
+            updates.phase = nextPhase;   // todos são café com leite: nada para sortear
+        }
 
         if (isB3) {
             cafeRoles.forEach(r => {
                 updates['p' + r + 'Cards'] = cafePicks[r] || [];
             });
-            updates.phase = 'phase1-j1-save';
         } else {
             cafeRoles.forEach(r => {
                 updates['p' + r + 'Pick'] = (cafePicks[r] || [])[0] || null;
             });
             updates.p1Pick = updates.hasOwnProperty('p1Pick') ? updates.p1Pick : (gameState.p1Pick || null);
             updates.p2Pick = updates.hasOwnProperty('p2Pick') ? updates.p2Pick : (gameState.p2Pick || null);
-            updates.phase = 'single-pick';
         }
 
         roomRef.update(updates);
@@ -1833,24 +2217,24 @@ document.getElementById('btn-reroll-accept')?.addEventListener('click', async ()
     const cafeNames = cafeRoles.flatMap(namesOf);           // nunca pode sair (já escolhidos à mão)
     const needed = rerollRoles.length * 4;
 
-    const drawn = await drawHeroes(needed, oldNames, cafeNames, gameState.heroPool);
-    if (drawn.length < needed) {
+    const otherRoomHeroes = await getActiveRoomHeroNames();
+    const ring = buildRollRing(needed, [...otherRoomHeroes, ...oldNames], cafeNames, gameState.heroPool);
+    if (ring.length < needed) {
         alert('Não há heróis suficientes para re-sortear.');
         roomRef.child('rerollRequest').update({ status: 'denied' });
         return;
     }
 
+    // Os heróis dos jogadores normais voltam para a roleta; o draft recomeça depois dela
     const updates = {
-        phase: 'phase1-j1-save',
+        phase: 'roll',
+        roll: makeRoll('b3', rerollRoles.flatMap(r => [r, r, r, r]), 'phase1-j1-save', ring),
         p1Saved: null, p2Saved: null,
         p1Banned: null, p2Banned: null,
         p1Final: null, p2Final: null,
         rerollRequest: null,
         rerollCount: (gameState.rerollCount || 0) + 1
     };
-    rerollRoles.forEach((r, i) => {
-        updates['p' + r + 'Cards'] = drawn.slice(i * 4, i * 4 + 4);
-    });
     roomRef.update(updates);
 });
 
@@ -2768,12 +3152,36 @@ document.getElementById('btn-export-bgstats')?.addEventListener('click', async (
 // ============================================================
 // FEED DE PARTIDAS
 // ============================================================
-// Posta a partida automaticamente assim que ela termina. Usa uma transaction
-// no campo matchPosted para garantir que, mesmo com vários clientes vendo a
-// mesma sala ao mesmo tempo, o post seja criado uma única vez.
+// Posta a partida no feed assim que ela termina. A chave do post (postKey) é
+// definida no momento em que o vencedor é marcado, então qualquer aparelho que
+// veja o fim da partida grava o MESMO post (mesma chave, mesmos dados): não
+// duplica, e se um aparelho falhar ou estiver dormindo, outro completa.
+// O sinalizador matchPosted só é marcado depois que o post foi gravado, e
+// impede que um post apagado pelo administrador seja recriado.
+let postingKeyInProgress = null;
 function postMatchAutomatically() {
-    if (!gameState || !roomRef) return;
+    if (!gameState || !roomRef || gameState.phase !== 'post-game' || gameState.matchPosted) return;
+    if (!gameState.postKey) { postMatchLegacy(); return; }   // salas antigas, sem chave
+    if (postingKeyInProgress === gameState.postKey) return;
 
+    const participants = buildMatchParticipants();
+    if (!participants) return;
+
+    const ref = roomRef;
+    const key = gameState.postKey;
+    postingKeyInProgress = key;
+    db.ref('posts/' + key).set({
+        participants,
+        mode: gameState.mode,
+        combats: gameState.combatLogs || [],
+        durationMs: gameState.matchDurationMs || null,
+        timestamp: gameState.finishedAt || Date.now()
+    }).then(() => ref.child('matchPosted').set(true))
+      .catch(() => { postingKeyInProgress = null; });   // tenta de novo na próxima atualização
+}
+
+// Salas criadas antes da chave de post: mantém o método antigo (uma transaction)
+function postMatchLegacy() {
     roomRef.child('matchPosted').transaction(current => {
         if (current) return; // aborta: já foi postado por este ou outro cliente
         return true;
@@ -6209,6 +6617,9 @@ document.getElementById('btn-rematch')?.addEventListener('click', async () => {
 
     updates.rerollRequest = null;
     updates.rerollCount = null;
+    updates.roll = null;
+    updates.postKey = null;
+    updates.finishedAt = null;
 
     if (gameState.mode === 'single' || gameState.mode === 'bestof3') {
         Object.assign(updates, await buildDealUpdates(gameState));
@@ -6220,7 +6631,7 @@ document.getElementById('btn-rematch')?.addEventListener('click', async () => {
             3: shuffledIndices[2],
             4: shuffledIndices[3]
         };
-        updates.teamPool = drawUniqueHeroes(12, otherRoomHeroes, null, gameState.heroPool);
+        updates.teamPool = null;
         updates.teamPicks = { 1: null, 2: null, 3: null, 4: null };
         updates.teamBans = [];
         updates.phase = 'team-assignment';
@@ -6388,8 +6799,16 @@ async function startQuickDraft() {
         alert('As caixas escolhidas têm só ' + quickPool.length + ' personagens e você precisa de ' + names.length + '. Volte e escolha mais caixas.');
         return;
     }
-    const drawnHeroes = drawUniqueHeroes(names.length, otherRoomHeroes, null, quickPool);
+    // Cada jogador sorteia o próprio herói na roleta, em ordem
+    const ring = buildRollRing(names.length, otherRoomHeroes, null, quickPool);
+    const slots = names.map((name, idx) => ({ key: 'q' + idx, label: name }));
+    startLocalRoll(ring, slots, picks => {
+        finishQuickDraft(names, format, names.map((_, idx) => heroObjectByName(picks['q' + idx])));
+    });
+}
 
+// Monta a partida do Sorteio Rápido com os heróis que saíram na roleta
+function finishQuickDraft(names, format, drawnHeroes) {
     const players = names.map((name, idx) => ({
         name,
         hero: drawnHeroes[idx],
@@ -6988,3 +7407,34 @@ window.addEventListener('DOMContentLoaded', () => {
 
 window.goHome = goHome;
 
+// ============================================================
+// CONEXÃO: aviso de "sem internet" e reconexão ao voltar para o app
+// ============================================================
+// No celular, o navegador pausa a conexão quando a tela apaga ou o app vai para
+// segundo plano. Ao voltar, forçamos a reconexão e buscamos o estado atual da
+// sala, para a partida (ou o fim dela) aparecer na hora.
+(function setupConnectionWatch() {
+    const banner = document.createElement('div');
+    banner.id = 'offline-banner';
+    banner.innerText = '⚠️ Sem conexão. Suas ações serão enviadas quando a internet voltar.';
+    banner.style.display = 'none';
+    document.body.appendChild(banner);
+
+    let offlineTimer = null;
+    db.ref('.info/connected').on('value', snap => {
+        clearTimeout(offlineTimer);
+        if (snap.val() === false) {
+            offlineTimer = setTimeout(() => { banner.style.display = 'block'; }, 3000);   // evita piscar na abertura
+        } else {
+            banner.style.display = 'none';
+        }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) return;
+        try { db.goOnline(); } catch (e) { /* já online */ }
+        if (roomRef && typeof roomRef.get === 'function') {
+            try { roomRef.get().catch(() => {}); } catch (e) { /* sem get() */ }
+        }
+    });
+})();
