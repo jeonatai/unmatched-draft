@@ -3510,6 +3510,15 @@ function playerPostCombats(post) {
     return Array.isArray(post?.combats) ? post.combats : Object.values(post?.combats || {});
 }
 
+function isPlayerProfileDuel(post, participants) {
+    if (!post || participants.length !== 2 || participants.some(p => !p || !String(p.name || "").trim())) return false;
+    const mode = String(post.mode || "").trim().toLowerCase();
+    const duelModes = ["single", "1v1", "manual-1v1", "bestof3", "quick"];
+    if (mode && !duelModes.includes(mode)) return false;
+    // Alguns registros antigos identificam equipes apenas pela observação.
+    return !participants.some(p => /^equipe\s+[ab]\b/i.test(String(p.note || "").trim()));
+}
+
 function getPlayerProfileData(playerName) {
     const wantedName = normalizePlayerProfileName(playerName);
     const characterStats = new Map();
@@ -3534,16 +3543,18 @@ function getPlayerProfileData(playerName) {
 
         const participant = participants[playerIndex];
         const combats = playerPostCombats(post);
-        let combatHeroCount = 0;
-        combats.forEach(combat => {
-            const hero = playerIndex === 0 ? combat?.p1Hero : (playerIndex === 1 ? combat?.p2Hero : null);
-            if (!hero || String(hero).trim() === "?") return;
-            const winner = normalizePlayerProfileName(combat?.winnerName);
-            const wonCombat = winner ? winner === wantedName : post.mode !== "bestof3" && !!participant.won;
-            recordCharacter(hero, wonCombat);
-            combatHeroCount++;
-        });
-        if (!combatHeroCount) recordCharacter(participant.hero, !!participant.won);
+        if (isPlayerProfileDuel(post, participants)) {
+            let combatHeroCount = 0;
+            combats.forEach(combat => {
+                const hero = playerIndex === 0 ? combat?.p1Hero : combat?.p2Hero;
+                if (!hero || String(hero).trim() === "?") return;
+                const winner = normalizePlayerProfileName(combat?.winnerName);
+                const wonCombat = winner ? winner === wantedName : post.mode !== "bestof3" && !!participant.won;
+                recordCharacter(hero, wonCombat);
+                combatHeroCount++;
+            });
+            if (!combatHeroCount) recordCharacter(participant.hero, !!participant.won);
+        }
 
         matches.push({ postId, post, participant, participants, playerIndex, combats });
     });
@@ -3572,6 +3583,11 @@ function createPlayerProfilePanel(playerName) {
     count.textContent = data.matches.length + (data.matches.length === 1 ? " partida registrada" : " partidas registradas");
     summary.append(heading, count);
     panel.appendChild(summary);
+
+    const statsNote = document.createElement("p");
+    statsNote.className = "player-detail-stats-note";
+    statsNote.textContent = "Destaques calculados em duelos 1v1, Melhor de 3 e Sorteio Rápido com 2 jogadores.";
+    panel.appendChild(statsNote);
 
     const stats = document.createElement("div");
     stats.className = "player-detail-stats";

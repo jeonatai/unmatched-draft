@@ -11,8 +11,9 @@ const CHANGELOG = {
     versions: [
         {
             version: 'V0.9.9',
-            rev: 5, // aumente este número para a janela aparecer de novo para quem já viu esta versão
+            rev: 6, // aumente este número para a janela aparecer de novo para quem já viu esta versão
             items: [
+                { icon: '🎯', text: 'Os destaques de personagens no perfil consideram apenas duelos 1v1, Melhor de 3 e Sorteio Rápido com dois jogadores.' },
                 { icon: '✏️', text: 'O lápis do feed permite editar ou excluir partidas com a senha de administrador. Na Melhor de 3, é possível corrigir o vencedor e o tempo de cada combate.' },
                 { icon: '🖼️', text: 'Adicionar Partida agora aceita data, horário, duração, jogadores e vencedor em 1v1, 2v2 e Melhor de 3. Os personagens podem ser escolhidos pela imagem ou pela busca.' },
                 { icon: '⏳', text: 'As salas deixam de ser apagadas automaticamente após sete dias.' },
