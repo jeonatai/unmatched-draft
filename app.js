@@ -793,7 +793,7 @@ function getDeviceId() {
 const BACK_TRACKED_SCREENS = new Set([
     'screen-home', 'screen-configure', 'screen-enter-code', 'screen-creator-role-pick',
     'screen-quick-setup', 'screen-quick-result', 'screen-tools', 'screen-add-match',
-    'screen-box-select', 'screen-hero-stats', 'screen-hero-rank', 'screen-player-rank', 'screen-matchup', 'screen-stats-audit', 'screen-import', 'screen-join-error'
+    'screen-box-select', 'screen-hero-stats', 'screen-hero-rank', 'screen-player-rank', 'screen-player-h2h', 'screen-matchup', 'screen-stats-audit', 'screen-import', 'screen-join-error'
 ]);
 let suppressHistoryPush = false;
 let navStack = ['screen-home'];
@@ -3524,6 +3524,7 @@ function attachFeedListener() {
             refreshPlayerNameSuggestions();
             renderFeed(allPostsData);
             if (document.getElementById('screen-player-rank')?.style.display === 'block') renderPlayerRanking();
+            if (document.getElementById('screen-player-h2h')?.style.display === 'block') refreshPlayerH2H();
         });
     }
     if (!playerRankHiddenRef) {
@@ -3912,6 +3913,172 @@ document.getElementById('btn-go-player-rank')?.addEventListener('click', () => {
     renderPlayerRanking();
 });
 document.getElementById('btn-player-rank-back')?.addEventListener('click', () => showScreen('screen-home'));
+
+// ============================================================
+// CONFRONTO DIRETO ENTRE JOGADORES (dentro de "Jogadores")
+// Escolhe 2 jogadores e estima a chance de vitória de cada um contra o outro.
+// ============================================================
+const H2H_PRIOR_GAMES = 4;   // peso do desempenho geral, em "partidas", frente ao histórico direto
+
+function getH2HPlayerOptions() {
+    return computePlayerRanking(allPostsData)
+        .filter(r => !/^Jogador\s+\d+$/i.test(r.name))
+        .sort((a, b) => b.games - a.games || a.name.localeCompare(b.name, 'pt-BR'));
+}
+
+// Chance de A vencer B: parte do desempenho geral de cada um (método "log5") e vai
+// sendo puxada para o histórico direto conforme existirem partidas entre os dois.
+function computePlayerH2H(nameA, nameB) {
+    const rows = computePlayerRanking(allPostsData);
+    const ra = rows.find(r => r.name === nameA);
+    const rb = rows.find(r => r.name === nameB);
+    if (!ra || !rb) return null;
+
+    let winsA = 0, winsB = 0, draws = 0;
+    const recent = [];
+    Object.values(allPostsData || {}).forEach(post => {
+        if (!post || post.hidden) return;
+        const parts = playerPostParticipants(post).filter(p => p && String(p.name || '').trim());
+        const pa = parts.find(p => String(p.name).trim() === nameA);
+        const pb = parts.find(p => String(p.name).trim() === nameB);
+        if (!pa || !pb) return;
+        const hasWinner = parts.some(p => p.won);
+        const isDraw = !hasWinner && parts.some(p => /empate/i.test(p.note || ''));
+        let result = null;
+        if (isDraw) { draws++; result = 'draw'; }
+        else if (pa.won && !pb.won) { winsA++; result = 'a'; }
+        else if (pb.won && !pa.won) { winsB++; result = 'b'; }
+        else return;   // na mesma equipe (ou sem vencedor): não é confronto direto
+        recent.push({ ts: Number(post.timestamp) || 0, result, mode: post.mode, heroA: pa.hero, heroB: pb.hero });
+    });
+    recent.sort((x, y) => y.ts - x.ts);
+
+    const pA = (ra.wins + 10) / (ra.wins + ra.losses + 20);
+    const pB = (rb.wins + 10) / (rb.wins + rb.losses + 20);
+    const prior = (pA * (1 - pB)) / ((pA * (1 - pB)) + (pB * (1 - pA)));
+    const direct = winsA + winsB;
+    const chanceA = (winsA + H2H_PRIOR_GAMES * prior) / (direct + H2H_PRIOR_GAMES);
+    return { ra, rb, winsA, winsB, draws, direct, recent, prior, chanceA };
+}
+
+function fillH2HSelect(select, options, keep) {
+    select.innerHTML = '';
+    const first = document.createElement('option');
+    first.value = '';
+    first.textContent = 'Escolha um jogador';
+    select.appendChild(first);
+    options.forEach(r => {
+        const opt = document.createElement('option');
+        opt.value = r.name;
+        opt.textContent = r.name + ' (' + r.games + ')';
+        select.appendChild(opt);
+    });
+    select.value = options.some(r => r.name === keep) ? keep : '';
+}
+
+function refreshPlayerH2H() {
+    const selA = document.getElementById('h2h-player-a');
+    const selB = document.getElementById('h2h-player-b');
+    if (!selA || !selB) return;
+    const options = getH2HPlayerOptions();
+    fillH2HSelect(selA, options, selA.value);
+    fillH2HSelect(selB, options, selB.value);
+    renderPlayerH2H();
+}
+
+function renderPlayerH2H() {
+    const out = document.getElementById('h2h-result');
+    if (!out) return;
+    const nameA = document.getElementById('h2h-player-a').value;
+    const nameB = document.getElementById('h2h-player-b').value;
+    out.innerHTML = '';
+    const note = text => {
+        const p = document.createElement('p');
+        p.className = 'waiting-text';
+        p.textContent = text;
+        out.appendChild(p);
+    };
+    if (!nameA || !nameB) { note('Escolha dois jogadores para ver a chance de vitória.'); return; }
+    if (nameA === nameB) { note('Escolha dois jogadores diferentes.'); return; }
+    const d = computePlayerH2H(nameA, nameB);
+    if (!d) { note('Não encontrei partidas de um dos jogadores no feed.'); return; }
+
+    const pctA = Math.round(d.chanceA * 100);
+    const pctB = 100 - pctA;
+    const el = (tag, cls, text) => {
+        const e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text !== undefined) e.textContent = text;
+        return e;
+    };
+
+    const card = el('div', 'h2h-card');
+    const head = el('div', 'h2h-head');
+    const side = (name, pct, cls, other) => {
+        const box = el('div', 'h2h-side ' + cls + (pct > other ? ' fav' : ''));
+        box.append(el('div', 'h2h-name', name), el('div', 'h2h-pct', pct + '%'));
+        return box;
+    };
+    head.append(side(nameA, pctA, 'a', pctB), el('div', 'h2h-vs', 'VS'), side(nameB, pctB, 'b', pctA));
+    const bar = el('div', 'h2h-bar');
+    const fill = el('i');
+    fill.style.width = pctA + '%';
+    bar.appendChild(fill);
+    card.append(head, bar);
+
+    let confidence;
+    if (d.direct === 0) confidence = 'Eles ainda não se enfrentaram: a estimativa usa só o desempenho geral de cada um.';
+    else if (d.direct < 5) confidence = 'Poucos confrontos diretos (' + d.direct + '): estimativa pouco confiável.';
+    else confidence = 'Baseado em ' + d.direct + ' confrontos diretos e no desempenho geral.';
+    card.appendChild(el('p', 'h2h-confidence', confidence));
+
+    const facts = el('div', 'h2h-facts');
+    const directText = d.direct || d.draws
+        ? nameA + ' ' + d.winsA + ' × ' + d.winsB + ' ' + nameB + (d.draws ? ' · ' + d.draws + (d.draws === 1 ? ' empate' : ' empates') : '')
+        : 'nenhum confronto registrado';
+    const fact = (label, value) => {
+        const row = el('div', 'h2h-fact');
+        row.append(el('span', 'h2h-fact-label', label), el('span', 'h2h-fact-value', value));
+        return row;
+    };
+    facts.append(
+        fact('Confrontos diretos', directText),
+        fact('Desempenho geral', nameA + ' ' + d.ra.rating + '% (' + d.ra.wins + 'V · ' + d.ra.losses + 'D) · ' + nameB + ' ' + d.rb.rating + '% (' + d.rb.wins + 'V · ' + d.rb.losses + 'D)'),
+        fact('Só pelo desempenho geral', nameA + ' ' + Math.round(d.prior * 100) + '% · ' + nameB + ' ' + (100 - Math.round(d.prior * 100)) + '%')
+    );
+    card.appendChild(facts);
+
+    if (d.recent.length) {
+        card.appendChild(el('h3', 'h2h-recent-title', 'Últimos confrontos'));
+        const list = el('ul', 'h2h-recent');
+        d.recent.slice(0, 5).forEach(m => {
+            const li = el('li');
+            const who = m.result === 'draw' ? 'Empate' : ('Vitória de ' + (m.result === 'a' ? nameA : nameB));
+            const heroes = (m.heroA && m.heroB && m.heroA !== '?' && m.heroB !== '?') ? ' · ' + m.heroA + ' vs ' + m.heroB : '';
+            li.textContent = formatAuditDate(m.ts) + ' · ' + who + heroes;
+            list.appendChild(li);
+        });
+        card.appendChild(list);
+    }
+    card.appendChild(el('p', 'rank-note', 'É uma estimativa feita com as partidas do feed, não uma garantia de resultado.'));
+    out.appendChild(card);
+}
+
+document.getElementById('btn-go-player-h2h')?.addEventListener('click', () => {
+    showScreen('screen-player-h2h');
+    refreshPlayerH2H();
+});
+document.getElementById('btn-player-h2h-back')?.addEventListener('click', () => showScreen('screen-player-rank'));
+document.getElementById('h2h-player-a')?.addEventListener('change', renderPlayerH2H);
+document.getElementById('h2h-player-b')?.addEventListener('change', renderPlayerH2H);
+document.getElementById('btn-h2h-swap')?.addEventListener('click', () => {
+    const a = document.getElementById('h2h-player-a');
+    const b = document.getElementById('h2h-player-b');
+    const tmp = a.value; a.value = b.value; b.value = tmp;
+    renderPlayerH2H();
+});
+
+
 document.getElementById('player-rank-filter')?.addEventListener('input', renderPlayerRanking);
 
 document.getElementById("btn-player-merge-enable")?.addEventListener("click", () => {

@@ -11,8 +11,9 @@ const CHANGELOG = {
     versions: [
         {
             version: 'V0.9.9',
-            rev: 1, // aumente este número para a janela aparecer de novo para quem já viu esta versão
+            rev: 2, // aumente este número para a janela aparecer de novo para quem já viu esta versão
             items: [
+                { icon: '⚔️', text: 'Novo confronto direto entre jogadores: em Jogadores, escolha dois nomes e veja a chance de vitória de cada um.' },
                 { icon: '🗺️', text: 'Novo mapa grande: Navy Pier. Ele já entra no sorteio de mapas.' }
             ]
         },

@@ -24,7 +24,7 @@
     <meta name="twitter:title" content="Unmatched Draft — Sorteio e Draft Online para Unmatched">
     <meta name="twitter:description" content="Sorteie heróis, monte salas e organize partidas de Unmatched online, de graça, com amigos.">
 
-    <link rel="stylesheet" href="style.css?v=20261128a">
+    <link rel="stylesheet" href="style.css?v=20261217a">
 </head>
 <body class="is-home-screen">
 
@@ -344,6 +344,7 @@
             <h1>👥 Jogadores</h1>
             <p>Ranking pelas partidas registradas no feed, agrupadas pelo nome usado no site.</p>
             <input type="text" id="player-rank-filter" class="text-input rank-filter" placeholder="Buscar jogador..." autocomplete="off">
+            <button id="btn-go-player-h2h" type="button" class="btn-secondary">⚔️ Confronto direto</button>
             <section class="player-merge-admin" aria-label="Mesclar jogadores">
                 <button id="btn-player-merge-enable" class="btn-secondary">🔒 Mesclar nomes (admin)</button>
                 <div id="player-merge-panel" class="player-merge-panel" style="display:none;">
@@ -361,6 +362,19 @@
             <p id="player-rank-loading" class="waiting-text" style="display: none;">Carregando ranking...</p>
             <div id="player-rank-list" class="rank-list"></div>
             <button id="btn-player-rank-back" class="btn-secondary">Voltar ao Início</button>
+        </div>
+
+        <!-- TELA: Confronto direto entre jogadores -->
+        <div id="screen-player-h2h" class="screen" style="display: none;">
+            <h1>⚔️ Confronto direto</h1>
+            <p>Escolha dois jogadores para ver a chance de vitória de cada um contra o outro.</p>
+            <div class="h2h-pickers">
+                <select id="h2h-player-a" class="text-input h2h-select" aria-label="Jogador 1"></select>
+                <button id="btn-h2h-swap" type="button" class="h2h-swap" title="Trocar jogadores" aria-label="Trocar jogadores">⇄</button>
+                <select id="h2h-player-b" class="text-input h2h-select" aria-label="Jogador 2"></select>
+            </div>
+            <div id="h2h-result"></div>
+            <button id="btn-player-h2h-back" type="button" class="btn-secondary">Voltar aos Jogadores</button>
         </div>
 
         <!-- TELA: Entrar com código -->
@@ -671,8 +685,8 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
     <script src="firebase-config.js"></script>
     <script src="boxes.js?v=1"></script>
-    <script src="app.js?v=20261216a"></script>
-    <script src="changelog.js?v=099a"></script>
+    <script src="app.js?v=20261217a"></script>
+    <script src="changelog.js?v=099b"></script>
 </body>
 </html>
 
