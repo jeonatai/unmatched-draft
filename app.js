@@ -6381,12 +6381,27 @@ function renderFeed(posts) {
         editBtn.type = 'button';
         editBtn.className = 'feed-delete-btn feed-edit-btn';
         editBtn.innerText = '✏️';
-        editBtn.title = 'Editar ou excluir partida';
-        editBtn.setAttribute('aria-label', 'Editar ou excluir partida');
-        editBtn.onclick = () => openMatchEdit(postId);
+        const tournamentCode = String(post.tournament?.code || '');
+        const isTournament = /^[A-Z2-9]{8}$/.test(tournamentCode);
+        editBtn.title = isTournament ? 'Abrir torneio para corrigir' : 'Editar ou excluir partida';
+        editBtn.setAttribute('aria-label', editBtn.title);
+        editBtn.onclick = () => isTournament && window.openTournamentByCode
+            ? window.openTournamentByCode(tournamentCode) : openMatchEdit(postId);
         topRow.appendChild(editBtn);
 
         div.appendChild(topRow);
+
+        if (post.tournament && /^[A-Z2-9]{8}$/.test(String(post.tournament.code || ''))) {
+            const tournamentLink = document.createElement('a');
+            const url = new URL(window.location.href);
+            url.search = ''; url.hash = '';
+            url.searchParams.set('tournament', post.tournament.code);
+            tournamentLink.href = url.toString();
+            tournamentLink.className = 'feed-tournament-link';
+            tournamentLink.textContent = '🏆 ' + (post.tournament.title || post.tournament.code) +
+                ' · Rodada ' + post.tournament.round + ' · Combate ' + post.tournament.fight;
+            div.appendChild(tournamentLink);
+        }
 
         if (participants[0] && participants[0].note) {
             const note = document.createElement('span');

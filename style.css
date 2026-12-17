@@ -1456,6 +1456,8 @@ button[style*="background-color"] { background-image: none; }
 
 /* Feed: só desenha o que está na tela */
 .feed-post { content-visibility: auto; contain-intrinsic-size: auto 120px; }
+.feed-tournament-link { display: inline-block; margin: 5px 0; color: #ffc857; font-size: 12px; font-weight: 700; text-decoration: none; }
+.feed-tournament-link:hover, .feed-tournament-link:focus-visible { text-decoration: underline; }
 
 @media (max-width: 520px) {
     .container { padding: 18px 14px; border-radius: 16px; box-shadow: none; }

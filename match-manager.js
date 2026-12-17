@@ -400,6 +400,9 @@
         try { post = (await db.ref("posts/" + postId).once("value")).val(); }
         catch (e) { alert("Não foi possível abrir a partida. Verifique a conexão."); return; }
         if (!post) { alert("Esta partida não existe mais."); return; }
+        if (/^[A-Z2-9]{8}$/.test(String(post.tournament?.code || "")) && window.openTournamentByCode) {
+            window.openTournamentByCode(post.tournament.code); return;
+        }
         edit = { id: postId, old: post, draft: D.fromPost(post) };
         renderForm(byId("match-edit-fields"), edit.draft, false);
         const dialog = byId("match-edit-modal");

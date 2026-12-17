@@ -11,8 +11,17 @@ const CHANGELOG = {
     versions: [
         {
             version: 'V0.9.9',
-            rev: 6, // aumente este número para a janela aparecer de novo para quem já viu esta versão
+            rev: 11, // aumente este número para a janela aparecer de novo para quem já viu esta versão
             items: [
+                { icon: '✏️', text: 'O administrador pode corrigir confrontos já iniciados, vencedores e tempos dos combates do torneio.' },
+                { icon: '🔄', text: 'O administrador pode reiniciar um confronto ou reabrir um torneio cancelado por engano.' },
+                { icon: '🏆', text: 'As correções recalculam a classificação e ajustam o feed e as estatísticas. Rodadas posteriores podem precisar ser refeitas.' },
+                { icon: '🏆', text: 'Novo sistema suíço com rodadas, pontos, folgas, classificação e confrontos sem repetição.' },
+                { icon: '🎲', text: 'Na criação do torneio, escolha personagens fixos até o fim ou novo sorteio a cada rodada.' },
+                { icon: '🟢', text: 'Ao vivo mostra quem já sorteou e aguarda a rodada.' },
+                { icon: '🔐', text: 'Criar torneio exige senha de administrador. Escolha a quantidade de jogadores e defina manualmente os confrontos e as folgas de cada rodada.' },
+                { icon: '🏆', text: 'Torneios agora permitem eliminação normal ou dupla. Na dupla, o administrador define os confrontos de cada rodada e o jogador sai após duas derrotas.' },
+                { icon: '🏆', text: 'Torneios eliminatórios com acesso por senha, sorteio exclusivo por rodada, confrontos definidos pelo administrador e acompanhamento ao vivo.' },
                 { icon: '🎯', text: 'Os destaques de personagens no perfil consideram apenas duelos 1v1, Melhor de 3 e Sorteio Rápido com dois jogadores.' },
                 { icon: '✏️', text: 'O lápis do feed permite editar ou excluir partidas com a senha de administrador. Na Melhor de 3, é possível corrigir o vencedor e o tempo de cada combate.' },
                 { icon: '🖼️', text: 'Adicionar Partida agora aceita data, horário, duração, jogadores e vencedor em 1v1, 2v2 e Melhor de 3. Os personagens podem ser escolhidos pela imagem ou pela busca.' },

@@ -24,9 +24,10 @@
     <meta name="twitter:title" content="Unmatched Draft — Sorteio e Draft Online para Unmatched">
     <meta name="twitter:description" content="Sorteie heróis, monte salas e organize partidas de Unmatched online, de graça, com amigos.">
 
-    <link rel="stylesheet" href="style.css?v=20261217g">
+    <link rel="stylesheet" href="style.css?v=20261217h">
     <link rel="stylesheet" href="live-rooms.css?v=20261217b">
     <link rel="stylesheet" href="match-manager.css?v=20261217f">
+    <link rel="stylesheet" href="tournaments.css?v=20261217c">
 </head>
 <body class="is-home-screen">
 
@@ -53,6 +54,14 @@
             </div>
                 <button id="btn-go-quick" class="home-quick-btn">🎲 <span><strong>Sorteio rápido</strong><small>Escolha heróis sem criar sala</small></span><b>→</b></button>
             </section>
+            <section class="home-play-panel t-home-panel" aria-label="Torneios">
+                <div class="home-section-label">TORNEIOS</div>
+                <div class="btn-row">
+                    <button id="btn-go-tournament-create" type="button">🏆 Criar torneio</button>
+                    <button id="btn-go-tournament-join" type="button" class="btn-secondary">Entrar em torneio</button>
+                </div>
+            </section>
+
             <nav class="home-tools-nav" aria-label="Mais opções">
                 <button id="btn-go-rank" class="btn-secondary js-go-rank">🏅 Ranking</button>
                 <button id="btn-go-player-rank" class="btn-secondary">👥 Jogadores</button>
@@ -585,6 +594,10 @@
                 <span id="live-rooms-connection">Conectando</span>
             </div>
             <div id="live-rooms-list" class="live-rooms-list" aria-label="Salas abertas"></div>
+            <section id="live-tournaments-block" hidden>
+                <h3>Torneios abertos</h3>
+                <div id="live-tournaments-list" class="t-stack"></div>
+            </section>
             <form id="live-room-delete-form" class="live-delete-form" hidden>
                 <strong id="live-delete-target">Destruir sala</strong>
                 <p>Esta ação remove a sala para todos os participantes. O feed permanece intacto.</p>
@@ -636,15 +649,29 @@
         </div>
     </div>
 
+    <dialog id="tournament-dialog" class="t-dialog" aria-labelledby="t-title">
+    <div class="t-shell">
+        <header class="t-header">
+            <div><span class="t-eyebrow">UNMATCHED · TORNEIOS</span><h2 id="t-title">Torneios</h2></div>
+            <button id="t-close" type="button" class="t-close" aria-label="Fechar torneios">✕</button>
+        </header>
+        <div id="t-notice" class="t-notice" role="status" hidden></div>
+        <div id="t-content"></div>
+    </div>
+</dialog>
+
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
     <script src="firebase-config.js"></script>
     <script src="boxes.js?v=1"></script>
     <script src="match-editor-data.js?v=20261217f"></script>
-    <script src="app.js?v=20261217g"></script>
-    <script src="match-manager.js?v=20261217f"></script>
+<script src="app.js?v=20261217i"></script>
+<script src="match-manager.js?v=20261217g"></script>
     <script src="live-rooms.js?v=20261217b"></script>
-    <script src="changelog.js?v=099f"></script>
+<script src="tournaments.js?v=20261217f"></script>
+<script src="changelog.js?v=099k"></script>
+
+
 </body>
 </html>
 
