@@ -1312,6 +1312,7 @@ async function createRoomFromConfig(creatorRole) {
         combatLogs: [],
         currentMap: null,
         matchPosted: false,
+        presenceVersion: 2,
         createdAt: Date.now()
     };
 
@@ -1515,6 +1516,10 @@ function syncMyRole() {
             }
         }
     }
+    const playerIndex = gameState.mode === 'team'
+        ? myNameIndex
+        : (Number.isInteger(myRole) && myRole > 0 ? myRole - 1 : null);
+    window.updateLiveRoomPresencePlayer?.(playerIndex);
 }
 
 function renderGame() {
@@ -7490,31 +7495,9 @@ function showQuickResult(elapsed) {
 }
 
 // ============================================================
-// LIMPEZA DE SALAS ANTIGAS (mais de 1 semana)
-// ============================================================
-function cleanupOldRooms() {
-    const oneWeekAgo = Date.now() - (7 * 24 * 60 * 60 * 1000);
-    db.ref('rooms')
-        .orderByChild('createdAt')
-        .endAt(oneWeekAgo)
-        .once('value')
-        .then(snapshot => {
-            const updates = {};
-            snapshot.forEach(child => {
-                updates[child.key] = null;
-            });
-            if (Object.keys(updates).length > 0) {
-                db.ref('rooms').update(updates);
-            }
-        })
-        .catch(() => { /* silencioso: limpeza é best-effort */ });
-}
-
-// ============================================================
 // INICIALIZAÇÃO
 // ============================================================
 window.addEventListener('DOMContentLoaded', () => {
-    cleanupOldRooms();
     if (!window.history.state || !window.history.state.appScreen) {
         window.history.replaceState({ appScreen: 'screen-home' }, '', window.location.href);
     }

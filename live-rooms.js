@@ -29,6 +29,34 @@
         return (hours ? pad(hours) + ':' : '') + pad(minutes) + ':' + pad(remainder);
     }
 
+    function livePlayerPresence(connections, playerCount, version) {
+        const online = new Set();
+        let unidentified = false;
+        valuesOf(connections).forEach(connection => {
+            if (connection && typeof connection === 'object' &&
+                Number.isInteger(connection.playerIndex) &&
+                connection.playerIndex >= 0 && connection.playerIndex < playerCount) {
+                online.add(connection.playerIndex);
+            } else {
+                // Clientes antigos e jogadores que ainda não escolheram o nome.
+                unidentified = true;
+            }
+        });
+        return Array.from({ length: playerCount }, (_, index) => online.has(index)
+            ? 'online' : (unidentified || version !== 2 ? 'unknown' : 'offline'));
+    }
+
+    function formatLiveCreatedAt(timestamp) {
+        if (!Number.isFinite(timestamp) || timestamp <= 0) return null;
+        const date = new Date(timestamp);
+        if (Number.isNaN(date.getTime())) return null;
+        return {
+            iso: date.toISOString(),
+            label: date.toLocaleDateString('pt-BR') + ' às ' +
+                date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+        };
+    }
+
     function liveRoomDetails(room, now) {
         const logs = valuesOf(room.combatLogs)
             .slice()
@@ -68,10 +96,10 @@
         // Não revela escolhas de heróis enquanto a seleção ainda é secreta.
         const revealed = (singleFight || seriesFight || teamFight) &&
             (team ? [1, 2, 3, 4] : [1, 2]).every(slot => !!heroBySlot[slot]);
-        const player = slot => ({
-            name: nameAt(team && hasTeams ? Number(assignments[slot]) : slot - 1),
-            hero: revealed ? heroBySlot[slot] : ''
-        });
+        const player = slot => {
+            const index = team && hasTeams ? Number(assignments[slot]) : slot - 1;
+            return { index, name: nameAt(index), hero: revealed ? heroBySlot[slot] : '' };
+        };
         const sides = team
             ? (hasTeams ? [[player(1), player(3)], [player(2), player(4)]] : [])
             : [[player(1)], [player(2)]];
@@ -100,7 +128,7 @@
     }
 
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = { liveElapsedMs, formatLiveDuration, liveRoomDetails, isOpenRoom };
+        module.exports = { liveElapsedMs, formatLiveDuration, livePlayerPresence, formatLiveCreatedAt, liveRoomDetails, isOpenRoom };
     }
     if (typeof document === 'undefined') return;
 
@@ -120,28 +148,59 @@
         releaseConnection(session.connectionRef);
     }
 
+    function presencePayload(session) {
+        const value = { version: 2 };
+        if (Number.isInteger(session.playerIndex) && session.playerIndex >= 0) {
+            value.playerIndex = session.playerIndex;
+        }
+        return value;
+    }
+
+    function updateLiveRoomPresencePlayer(index) {
+        const session = presenceSession;
+        if (!session) return;
+        const next = Number.isInteger(index) && index >= 0 ? index : null;
+        if (session.playerIndex === next) return;
+        session.playerIndex = next;
+        const connection = session.connectionRef;
+        if (connection && session.ready) {
+            connection.set(presencePayload(session)).then(() => {
+                if (presenceSession !== session || session.connectionRef !== connection) releaseConnection(connection);
+            }).catch(() => {});
+        }
+    }
+
     function startLiveRoomPresence(code) {
         if (!code || (presenceSession && presenceSession.code === code)) return;
         stopLiveRoomPresence();
         const session = {
-            code, connectedRef: db.ref('.info/connected'), connectionRef: null, listener: null
+            code, connectedRef: db.ref('.info/connected'), connectionRef: null,
+            listener: null, playerIndex: null, ready: false
         };
         presenceSession = session;
         session.listener = async snapshot => {
             if (!snapshot.val()) {
                 session.connectionRef = null;
+                session.ready = false;
                 return;
             }
             const connection = db.ref('roomPresence/' + code).push();
             session.connectionRef = connection;
+            session.ready = false;
             try {
                 await connection.onDisconnect().remove();
                 if (presenceSession !== session || session.connectionRef !== connection) {
                     await connection.onDisconnect().cancel();
                     return;
                 }
-                await connection.set(true);
-                if (presenceSession !== session || session.connectionRef !== connection) releaseConnection(connection);
+                const initialIndex = session.playerIndex;
+                await connection.set(presencePayload(session));
+                if (presenceSession !== session || session.connectionRef !== connection) {
+                    releaseConnection(connection);
+                    return;
+                }
+                session.ready = true;
+                if (initialIndex !== session.playerIndex) await connection.set(presencePayload(session));
             } catch (error) {
                 // A sala continua funcionando se as regras não permitirem registrar presença.
             }
@@ -151,6 +210,7 @@
 
     window.startLiveRoomPresence = startLiveRoomPresence;
     window.stopLiveRoomPresence = stopLiveRoomPresence;
+    window.updateLiveRoomPresencePlayer = updateLiveRoomPresencePlayer;
 
     const dialog = document.getElementById('live-rooms-dialog');
     const opener = document.getElementById('btn-live-rooms');
@@ -233,27 +293,42 @@
         clocks.push({ value, code, kind });
     }
 
-    function renderSide(side, index, details) {
+    function renderPlayer(player, statuses) {
+        const row = element('div', 'live-player');
+        const heading = element('div', 'live-player-heading');
+        const status = statuses[player.index] || 'unknown';
+        const labels = { online: 'Online', offline: 'Offline', unknown: 'Sem confirmação' };
+        heading.append(element('strong', 'live-player-name', player.name));
+        heading.append(element('span', 'live-player-status is-' + status, labels[status]));
+        row.append(heading);
+        if (player.hero) row.append(element('span', 'live-player-hero', player.hero));
+        return row;
+    }
+
+    function renderSide(side, index, details, statuses) {
         const group = element('div', 'live-side live-side-' + (index + 1));
         if (details.modeLabel === 'Equipes') {
             group.append(element('span', 'live-side-label', index === 0 ? 'Equipe A' : 'Equipe B'));
         }
-        side.forEach(player => {
-            const row = element('div', 'live-player');
-            row.append(element('strong', 'live-player-name', player.name));
-            if (player.hero) row.append(element('span', 'live-player-hero', player.hero));
-            group.append(row);
-        });
+        side.forEach(player => group.append(renderPlayer(player, statuses)));
         return group;
     }
 
     function renderRoom(code, room) {
         const details = liveRoomDetails(room, Date.now());
+        const statuses = livePlayerPresence(presence[code], room.mode === 'team' ? 4 : 2, room.presenceVersion);
         const card = element('article', 'live-room-card');
         const top = element('div', 'live-room-card-top');
         const tags = element('div', 'live-room-tags');
         tags.append(element('span', 'live-mode', details.modeLabel));
         tags.append(element('span', 'live-phase', details.phaseLabel));
+        const created = formatLiveCreatedAt(room.createdAt);
+        if (created) {
+            const time = element('time', 'live-created-at', 'Criada em ' + created.label);
+            time.dateTime = created.iso;
+            time.title = 'Horário local';
+            tags.append(time);
+        }
         top.append(tags);
         const trash = element('button', 'live-icon-button live-trash');
         trash.type = 'button';
@@ -266,12 +341,14 @@
 
         if (details.sides.length) {
             const matchup = element('div', 'live-matchup');
-            matchup.append(renderSide(details.sides[0], 0, details));
+            matchup.append(renderSide(details.sides[0], 0, details, statuses));
             matchup.append(element('span', 'live-versus', 'VS'));
-            matchup.append(renderSide(details.sides[1], 1, details));
+            matchup.append(renderSide(details.sides[1], 1, details, statuses));
             card.append(matchup);
         } else {
-            card.append(element('p', 'live-roster', details.roster.join(' · ')));
+            const roster = element('div', 'live-roster');
+            details.roster.forEach((name, index) => roster.append(renderPlayer({ name, index }, statuses)));
+            card.append(roster);
         }
         if (!details.revealed) {
             card.append(element('p', 'live-visibility-note', 'Os heróis aparecem quando o combate começa.'));
@@ -303,15 +380,11 @@
             });
             card.append(history);
         }
-        const connections = valuesOf(presence[code]).filter(value => value === true).length;
-        // Os valores de presença são booleanos e valuesOf também aceita objetos.
-        card.append(element('div', 'live-presence' + (connections ? ' is-connected' : ''),
-            connections ? 'Conexões confirmadas · ' + connections : 'Conexão não confirmada'));
         return card;
     }
 
     function connectionCount(code) {
-        return valuesOf(presence[code]).filter(value => value === true).length;
+        return valuesOf(presence[code]).length;
     }
 
     function renderList() {

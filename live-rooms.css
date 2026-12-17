@@ -154,6 +154,11 @@ body.live-rooms-open { overflow: hidden; }
     background: rgba(255, 71, 87, .11);
     color: #ff8795;
 }
+.live-created-at {
+    color: #a4b0be;
+    font-size: 11px;
+    line-height: 1.35;
+}
 .live-rooms-dialog .live-trash { width: 34px; height: 34px; min-height: 34px; }
 .live-rooms-dialog .live-trash:hover { color: #ff8795; border-color: #a84550; background: #352128; }
 .live-trash svg { width: 16px; height: 16px; }
@@ -180,8 +185,34 @@ body.live-rooms-open { overflow: hidden; }
 }
 .live-side-label { display: block; margin-bottom: 5px; font-weight: 700; }
 .live-player + .live-player { margin-top: 7px; }
+.live-player-heading {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 3px 7px;
+}
 .live-player-name, .live-player-hero { display: block; overflow-wrap: anywhere; }
 .live-player-name { color: #f1f2f6; font-size: 14px; line-height: 1.3; }
+.live-player-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: #a4b0be;
+    font-size: 10px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.live-player-status::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    flex: 0 0 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+.live-player-status.is-online { color: #68df98; }
+.live-player-status.is-offline { color: #a4a8b3; }
+.live-player-status.is-unknown { color: #d7ad6e; }
 .live-player-hero { margin-top: 2px; color: #c6cad3; }
 .live-versus { color: #747d8c; font-size: 11px; font-weight: 900; }
 .live-visibility-note, .live-roster { margin: 8px 0; }
