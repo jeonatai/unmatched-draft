@@ -1,0 +1,281 @@
+.feed-heading > .live-rooms-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: auto;
+    min-height: 32px;
+    margin: 0 0 2px;
+    padding: 5px 10px;
+    border: 1px solid rgba(46, 204, 113, .38);
+    border-radius: 999px;
+    background: rgba(46, 204, 113, .10);
+    color: #68df98;
+    box-shadow: none;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: .08em;
+}
+.feed-heading > .live-rooms-toggle:hover {
+    background: rgba(46, 204, 113, .19);
+    border-color: #2ecc71;
+}
+.live-dot {
+    display: inline-block;
+    flex: 0 0 auto;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #2ecc71;
+    box-shadow: 0 0 0 3px rgba(46, 204, 113, .13);
+}
+
+body.live-rooms-open { overflow: hidden; }
+.live-rooms-dialog {
+    position: fixed;
+    inset: 0;
+    width: min(700px, calc(100vw - 28px));
+    max-width: none;
+    max-height: calc(100vh - 28px);
+    max-height: calc(100dvh - 28px);
+    margin: auto;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid #393943;
+    border-radius: 18px;
+    background: #18181e;
+    color: #f1f2f6;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, .65);
+    text-align: left;
+}
+.live-rooms-dialog[open] { display: block; }
+.live-rooms-dialog::backdrop { background: rgba(5, 5, 9, .75); }
+.live-rooms-dialog [hidden] { display: none !important; }
+.live-rooms-shell {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 30px);
+    max-height: calc(100dvh - 30px);
+}
+.live-rooms-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 20px 20px 15px;
+    border-bottom: 1px solid #2d2d37;
+}
+.live-rooms-eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 7px;
+    color: #ff6b81;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: .13em;
+}
+.live-rooms-header h2 {
+    margin: 0 0 4px;
+    color: #fff;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: clamp(24px, 5vw, 32px);
+    font-weight: 500;
+    line-height: 1.15;
+}
+.live-rooms-header p {
+    margin: 0;
+    color: #a4b0be;
+    font-size: 13px;
+}
+.live-rooms-dialog .live-icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 36px;
+    min-height: 36px;
+    height: 36px;
+    padding: 0;
+    border: 1px solid #363641;
+    border-radius: 10px;
+    background: #22222a;
+    color: #a4b0be;
+    box-shadow: none;
+    font-size: 16px;
+}
+.live-rooms-dialog .live-icon-button:hover { color: #fff; border-color: #666675; }
+.live-rooms-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding: 11px 20px;
+    background: #1d1d24;
+    border-bottom: 1px solid #2d2d37;
+    font-size: 12px;
+}
+.live-rooms-summary strong { color: #f1f2f6; }
+.live-rooms-summary span { color: #a4b0be; }
+.live-rooms-list {
+    display: grid;
+    gap: 10px;
+    min-height: 0;
+    padding: 14px 20px 20px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.live-room-card {
+    min-width: 0;
+    padding: 13px;
+    border: 1px solid #33333d;
+    border-radius: 13px;
+    background: #202027;
+}
+.live-room-card-top, .live-room-tags, .live-times, .live-round-heading {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+.live-room-card-top, .live-round-heading { justify-content: space-between; }
+.live-room-tags { flex-wrap: wrap; min-width: 0; }
+.live-mode, .live-phase {
+    padding: 4px 8px;
+    border: 1px solid #393946;
+    border-radius: 999px;
+    background: #292932;
+    color: #c7cbd3;
+    font-size: 11px;
+    font-weight: 700;
+}
+.live-mode {
+    border-color: rgba(255, 71, 87, .32);
+    background: rgba(255, 71, 87, .11);
+    color: #ff8795;
+}
+.live-rooms-dialog .live-trash { width: 34px; height: 34px; min-height: 34px; }
+.live-rooms-dialog .live-trash:hover { color: #ff8795; border-color: #a84550; background: #352128; }
+.live-trash svg { width: 16px; height: 16px; }
+
+.live-matchup {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 9px;
+    margin: 12px 0;
+}
+.live-side {
+    min-width: 0;
+    padding: 9px 10px;
+    border-left: 3px solid #3498db;
+    border-radius: 8px;
+    background: #252831;
+}
+.live-side-2 { border-left-color: #ff4757; background: #30252b; }
+.live-side-label, .live-player-hero, .live-visibility-note, .live-roster {
+    color: #a4b0be;
+    font-size: 12px;
+    line-height: 1.35;
+}
+.live-side-label { display: block; margin-bottom: 5px; font-weight: 700; }
+.live-player + .live-player { margin-top: 7px; }
+.live-player-name, .live-player-hero { display: block; overflow-wrap: anywhere; }
+.live-player-name { color: #f1f2f6; font-size: 14px; line-height: 1.3; }
+.live-player-hero { margin-top: 2px; color: #c6cad3; }
+.live-versus { color: #747d8c; font-size: 11px; font-weight: 900; }
+.live-visibility-note, .live-roster { margin: 8px 0; }
+.live-times {
+    flex-wrap: wrap;
+    gap: 7px 10px;
+    padding-top: 10px;
+    border-top: 1px solid #32323c;
+}
+.live-clock {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+}
+.live-clock-label, .live-timer-status, .live-presence {
+    color: #a4b0be;
+    font-size: 11px;
+}
+.live-clock-value {
+    color: #f6bc69;
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: .03em;
+}
+.live-timer-status { margin-left: auto; }
+.live-round-history {
+    margin-top: 11px;
+    padding: 10px;
+    border: 1px solid #30303b;
+    border-radius: 9px;
+    background: #1a1a21;
+}
+.live-round-history h4 { margin: 0 0 7px; color: #d4d7df; font-size: 12px; }
+.live-round + .live-round { margin-top: 8px; padding-top: 8px; border-top: 1px solid #30303b; }
+.live-round-heading { color: #d6d9e0; font-size: 12px; }
+.live-round-heading span { color: #f6bc69; font-variant-numeric: tabular-nums; }
+.live-round p { margin: 3px 0 0; color: #c6cad3; font-size: 12px; overflow-wrap: anywhere; }
+.live-round small { color: #a4b0be; font-size: 11px; }
+.live-presence { margin-top: 9px; }
+.live-presence.is-connected { color: #68df98; }
+
+.live-empty {
+    padding: 24px 10px;
+    color: #a4b0be;
+    text-align: center;
+    font-size: 13px;
+}
+.live-empty strong { color: #e5e7eb; }
+.live-empty p { margin: 5px 0 0; font-size: 13px; }
+.live-delete-form {
+    flex: 0 0 auto;
+    padding: 14px 20px;
+    border-top: 1px solid #513039;
+    background: #282027;
+}
+.live-delete-form strong { display: block; color: #fff; font-size: 15px; overflow-wrap: anywhere; }
+.live-delete-form p { margin: 4px 0 9px; font-size: 12px; }
+.live-delete-form label { display: block; margin: 0 0 5px; color: #d4d7df; font-size: 12px; font-weight: 700; }
+.live-delete-form input {
+    display: block;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #454550;
+    border-radius: 9px;
+    background: #191920;
+    color: #fff;
+    font-size: 16px;
+}
+.live-delete-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 9px; }
+.live-delete-actions button {
+    width: auto;
+    min-height: 38px;
+    padding: 8px 12px;
+    border-radius: 9px;
+    background: #33333e;
+    box-shadow: none;
+    font-size: 13px;
+}
+.live-delete-actions #btn-live-delete-confirm { background: #c93f4c; }
+.live-delete-form .live-delete-error { color: #ff9ba6; margin: 6px 0 0; }
+.live-rooms-notice { flex: 0 0 auto; margin: 0; padding: 8px 20px 12px; color: #b9c9d7; font-size: 12px; }
+.live-rooms-dialog :focus-visible { outline: 2px solid #ff6b81; outline-offset: 2px; }
+
+@media (max-width: 520px) {
+    .feed-heading > .live-rooms-toggle { min-height: 38px; }
+    .live-rooms-header { padding: 16px 14px 12px; }
+    .live-rooms-summary { padding: 9px 14px; }
+    .live-rooms-list { padding: 10px 12px 14px; }
+    .live-room-card { padding: 10px; }
+    .live-matchup { gap: 5px; }
+    .live-side { padding: 7px; }
+    .live-player-name { font-size: 12px; }
+    .live-player-hero { font-size: 11px; }
+    .live-delete-form { padding: 12px 14px; }
+    .live-timer-status { margin-left: 0; }
+}
+

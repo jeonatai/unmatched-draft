@@ -25,6 +25,7 @@
     <meta name="twitter:description" content="Sorteie heróis, monte salas e organize partidas de Unmatched online, de graça, com amigos.">
 
     <link rel="stylesheet" href="style.css?v=20261217b">
+    <link rel="stylesheet" href="live-rooms.css?v=20261217a">
 </head>
 <body class="is-home-screen">
 
@@ -58,7 +59,7 @@
             </nav>
 
             <div id="home-feed-section" class="home-feed-section">
-                <div class="feed-heading"><div><div class="home-section-label">DA COMUNIDADE</div><h3>Últimas partidas</h3></div><span>AO VIVO</span></div>
+                <div class="feed-heading"><div><div class="home-section-label">DA COMUNIDADE</div><h3>Últimas partidas</h3></div><button id="btn-live-rooms" class="live-rooms-toggle" type="button" aria-haspopup="dialog" aria-controls="live-rooms-dialog"><span class="live-dot" aria-hidden="true"></span> AO VIVO</button></div>
                 <div id="home-feed-list" class="feed-list"></div>
                 <div id="home-feed-pagination" class="feed-pagination"></div>
             </div>
@@ -631,6 +632,36 @@
 
     </div>
 
+    <dialog id="live-rooms-dialog" class="live-rooms-dialog" aria-labelledby="live-rooms-title">
+        <div class="live-rooms-shell">
+            <header class="live-rooms-header">
+                <div>
+                    <div class="live-rooms-eyebrow"><span class="live-dot" aria-hidden="true"></span> COMUNIDADE</div>
+                    <h2 id="live-rooms-title">Salas ao vivo</h2>
+                    <p>Acompanhe as salas abertas e os combates em andamento.</p>
+                </div>
+                <button id="btn-live-rooms-close" class="live-icon-button live-close" type="button" aria-label="Fechar salas ao vivo">✕</button>
+            </header>
+            <div class="live-rooms-summary">
+                <strong id="live-rooms-count">Carregando salas</strong>
+                <span id="live-rooms-connection">Conectando</span>
+            </div>
+            <div id="live-rooms-list" class="live-rooms-list" aria-label="Salas abertas"></div>
+            <form id="live-room-delete-form" class="live-delete-form" hidden>
+                <strong id="live-delete-target">Destruir sala</strong>
+                <p>Esta ação remove a sala para todos os participantes. O feed permanece intacto.</p>
+                <label for="live-room-admin-password">Senha do administrador</label>
+                <input id="live-room-admin-password" type="password" autocomplete="current-password" required>
+                <p id="live-room-delete-error" class="live-delete-error" role="alert" hidden></p>
+                <div class="live-delete-actions">
+                    <button id="btn-live-delete-cancel" type="button">Cancelar</button>
+                    <button id="btn-live-delete-confirm" type="submit">Destruir sala</button>
+                </div>
+            </form>
+            <p id="live-rooms-notice" class="live-rooms-notice" role="status" hidden></p>
+        </div>
+    </dialog>
+
     <!-- Editar / excluir partida (administrador) -->
     <div id="match-edit-modal" class="modal-overlay" style="display: none;">
         <div class="modal-box match-edit-box">
@@ -685,8 +716,9 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
     <script src="firebase-config.js"></script>
     <script src="boxes.js?v=1"></script>
-    <script src="app.js?v=20261217b"></script>
-    <script src="changelog.js?v=099b"></script>
+    <script src="app.js?v=20261217c"></script>
+    <script src="live-rooms.js?v=20261217a"></script>
+    <script src="changelog.js?v=099c"></script>
 </body>
 </html>
 

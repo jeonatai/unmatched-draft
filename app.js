@@ -1187,6 +1187,7 @@ document.getElementById('btn-finish-bestof3')?.addEventListener('click', () => {
 
 function goHome() {
     stopCombatTimerDisplay();
+    window.stopLiveRoomPresence?.();
     if (roomRef) roomRef.off();
     stopRollCycle();
     rollUi.local = null;
@@ -1488,6 +1489,7 @@ function copyRoomCode() {
 // ============================================================
 function attachRoomListener() {
     roomRef = db.ref('rooms/' + roomId);
+    window.startLiveRoomPresence?.(roomId);
     roomRef.on('value', snapshot => {
         gameState = snapshot.val();
         if (!gameState) {
