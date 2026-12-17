@@ -1,9 +1,0 @@
-{
-  "functions": [
-    {
-      "source": "functions",
-      "codebase": "tournaments",
-      "ignore": ["node_modules", ".git", "*.local", "*.log", "test"]
-    }
-  ]
-}

@@ -11,8 +11,9 @@ const CHANGELOG = {
     versions: [
         {
             version: 'V0.9.9',
-            rev: 11, // aumente este número para a janela aparecer de novo para quem já viu esta versão
+            rev: 12, // aumente este número para a janela aparecer de novo para quem já viu esta versão
             items: [
+                { icon: '🏆', text: 'Torneios com eliminação normal, dupla ou sistema suíço, acesso por senha e acompanhamento ao vivo. A criação exige a senha de administrador dos torneios.' },
                 { icon: '✏️', text: 'O administrador pode corrigir confrontos já iniciados, vencedores e tempos dos combates do torneio.' },
                 { icon: '🔄', text: 'O administrador pode reiniciar um confronto ou reabrir um torneio cancelado por engano.' },
                 { icon: '🏆', text: 'As correções recalculam a classificação e ajustam o feed e as estatísticas. Rodadas posteriores podem precisar ser refeitas.' },

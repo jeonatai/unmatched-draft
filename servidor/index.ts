@@ -1,6 +1,89 @@
+// @ts-nocheck
+// Gerado por build.cjs. Cole no editor da função torneio.
+const TournamentBundle = (() => {
+
+function randomInt(n) {
+  if (!Number.isSafeInteger(n) || n < 1 || n > 4294967296) throw Error("Limite inválido");
+  const ceiling = Math.floor(4294967296 / n) * n, a = new Uint32Array(1);
+  do { crypto.getRandomValues(a); } while (a[0] >= ceiling);
+  return a[0] % n;
+}
+function randomBytes(n) {
+  const a = crypto.getRandomValues(new Uint8Array(n));
+  return { toString(format) {
+    if (format !== "hex") throw Error("Formato inválido");
+    return Array.from(a, b => b.toString(16).padStart(2, "0")).join("");
+  } };
+}
+
+const E = (() => {
 "use strict";
-const { randomInt, randomBytes } = require("node:crypto");
-const HEROES = require("./heroes.json");
+
+const HEROES = [
+  "Alice | O Jaguadarte",
+  "Chapeuzinho Vermelho & O Caçador",
+  "Sherlock Holmes | Dr. Watson",
+  "Drácula | As Três Irmãs",
+  "Medusa | Harpias",
+  "Robin Hood | Os Fora-da-lei",
+  "Aquiles | Pátroclo",
+  "Beowulf & Wiglaf",
+  "Maria Sangrenta",
+  "O Gênio",
+  "Pé Grande | O Lebrílope",
+  "Houdini | Bess",
+  "Simbad | O Carregador",
+  "Demolidor",
+  "Yennenga | Arqueiras",
+  "Dr. Jekyll | Sr. Hyde",
+  "Homem Invisível",
+  "Annie Christmas | Charlie",
+  "Mercenário",
+  "Raptores",
+  "Rei Arthur | Merlin",
+  "Robert Muldoon | Trabalhadores Ingen",
+  "Shakespeare | Atores",
+  "She hulk",
+  "Sun Wukong",
+  "Tomoe Gozen",
+  "Eletrika | O Tentáculo",
+  "Titânia | Oberon",
+  "As Irmãs Estranhas",
+  "Darth Vader",
+  "Deadpool",
+  "Dra. Ellie Sattler | Dr. Ian Malcolm",
+  "Fantomas",
+  "Motoqueiro Fantasma",
+  "Cavaleiro Banana",
+  "Hamlet",
+  "Nicolas Tesla",
+  "Oda Nobunaga | Guarda de Honra",
+  "T-Rex",
+  "Homem-Mariposa | Sapo de Loveland",
+  "Invasor Marciano",
+  "Jill Trent | Daizy",
+  "Cavaleiro da Lua",
+  "Homem Aranha",
+  "Luke Cage | Misty Knight",
+  "Dr. Estranho | Wong",
+  "Yennefer | Triss",
+  "Eredin | Cavaleiros Vermelhos",
+  "Philippa | Dijkstra",
+  "Geralt of Rivia | Dandelion",
+  "Ciri | Ihuarraquax",
+  "Liche Ancião | Lobos",
+  "Pantera Negra | Shuri",
+  "Soldado Invernal",
+  "Viuva Negra | Maria Hill",
+  "Angel | Faith",
+  "Spike | Drusilla",
+  "Buffy | Giles",
+  "Willow | Tara",
+  "Lampião | Corisco",
+  "Manto e Adaga",
+  "Garota esquilos | Esquilos",
+  "Ms. Marvel"
+];
 class TournamentError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
@@ -525,5 +608,406 @@ function publicView(t, playerId, admin) {
       .filter(([, p]) => !!p[playerId]).map(([r, p]) => [r, p[playerId]])) : {}
   };
 }
-module.exports = { TournamentError, fail, id, normalize, countFor, firstRoundSize, swissMaxRounds, defaultSwissRounds, shuffle, createTournament, player, pair, start, cancel,
+return { TournamentError, fail, id, normalize, countFor, firstRoundSize, swissMaxRounds, defaultSwissRounds, shuffle, createTournament, player, pair, start, cancel,
   draw, begin, choose, report, correctResult, correctPairs, resetMatch, reopen, publicView, nextDrawRound, findMatch };
+
+})();
+function makeStore(env, fetcher) {
+  const base = env("SUPABASE_URL");
+  let secret = env("SUPABASE_SERVICE_ROLE_KEY");
+  if (!secret && env("SUPABASE_SECRET_KEYS")) {
+    try { secret = JSON.parse(env("SUPABASE_SECRET_KEYS")).default; } catch (_) {}
+  }
+  async function request(path, options = {}) {
+    if (!base || !secret) throw Error("Banco do servidor não configurado.");
+    const res = await fetcher(base.replace(/\/$/, "") + "/rest/v1/" + path, {
+      ...options, headers: { apikey: secret, ...(!secret.startsWith("sb_secret_") ? { Authorization: "Bearer " + secret } : {}),
+        "Content-Type": "application/json", ...(options.headers || {}) },
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!res.ok) throw Error("Falha no banco do servidor.");
+    const body = await res.text(); return body ? JSON.parse(body) : null;
+  }
+  const query = (table, params) => table + "?" + new URLSearchParams(params);
+  const post = (path, body) => request(path, { method: "POST", body: JSON.stringify(body), headers: { Prefer: "return=minimal" } });
+  const rpc = (name, body) => request("rpc/" + name, { method: "POST", body: JSON.stringify(body) });
+  return {
+    async load(code) {
+      const rows = await request(query("ud_tournaments", { code: "eq." + code, select: "state", limit: "1" }));
+      return rows[0]?.state || null;
+    },
+    async list() {
+      const rows = await request(query("ud_tournaments", { is_open: "eq.true", select: "state", limit: "100" }));
+      return rows.map(r => r.state);
+    },
+    save(code, expected, state, jobs, session) {
+      return rpc("ud_save", { p_code: code, p_expected: expected, p_state: state, p_jobs: jobs, p_session: session || null });
+    },
+    async session(hash) {
+      const rows = await request(query("ud_sessions", { token_hash: "eq." + hash, select: "data", limit: "1" }));
+      return rows[0]?.data || null;
+    },
+    addSession(s) { return post("ud_sessions", { token_hash: s.hash, data: s.data, expires_at: s.data.expiresAt }); },
+    deleteSession(hash) { return request(query("ud_sessions", { token_hash: "eq." + hash }), { method: "DELETE" }); },
+    limit(key, now, windowMs, max) { return rpc("ud_limit", { p_key: key, p_now: now, p_window: windowMs, p_max: max }); },
+    async pending(code, count = 10) {
+      const rows = await request(query("ud_jobs", { code: "eq." + code, done: "eq.false", select: "id,payload", order: "created_at.asc", limit: String(count) }));
+      return rows;
+    },
+    done(id) {
+      return request(query("ud_jobs", { id: "eq." + id }), { method: "PATCH", body: JSON.stringify({ done: true }) });
+    }
+  };
+}
+
+// Publicação idempotente no Realtime Database do site.
+function makePublisher(env, fetcher) {
+  const key = s => {
+    const bytes = new TextEncoder().encode(s);
+    return btoa(Array.from(bytes, b => String.fromCharCode(b)).join(""))
+      .replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
+  };
+  function contributions(post) {
+    const out = {}, [a, b] = post?.participants || [];
+    if (!a || !b) return out;
+    for (const [p, other] of [[a, b], [b, a]]) if (p.hero && other.hero) {
+      out[p.hero] = { wins: p.won ? 1 : 0, losses: p.won ? 0 : 1, opponent: p.hero === other.hero ? "" : other.hero };
+    }
+    return out;
+  }
+  let authPromise, tokenExpires = 0;
+  async function token() {
+    if (!authPromise || Date.now() >= tokenExpires) {
+      tokenExpires = Infinity;
+      authPromise = (async () => {
+      const api = env("FIREBASE_WEB_API_KEY"), email = env("FIREBASE_PUBLISH_EMAIL"), password = env("FIREBASE_PUBLISH_PASSWORD");
+      if (!api || !email || !password) throw Error("Publicação Firebase não configurada.");
+      const res = await fetcher("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + encodeURIComponent(api), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password, returnSecureToken: true }), signal: AbortSignal.timeout(5000)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.idToken) throw Error("Conta de publicação Firebase indisponível.");
+      tokenExpires = Date.now() + Math.max(1, Number(data.expiresIn) || 3600) * 1000 - 60000;
+      return data.idToken;
+      })().catch(err => { authPromise = null; throw err; });
+    }
+    return authPromise;
+  }
+  async function transaction(path, transform) {
+    const base = env("FIREBASE_DATABASE_URL");
+    if (!base || !/^https:\/\/[a-z0-9.-]+(?:firebaseio\.com|firebasedatabase\.app)\/?$/i.test(base)) {
+      throw Error("Endereço do banco Firebase inválido.");
+    }
+    const url = new URL(base.replace(/\/$/, "") + "/" + path + ".json");
+    url.searchParams.set("auth", await token());
+    for (let n = 0; n < 8; n++) {
+      const read = await fetcher(url, { headers: { "X-Firebase-ETag": "true" }, signal: AbortSignal.timeout(5000) });
+      const etag = read.headers.get("etag");
+      if (!read.ok || !etag) throw Error("Sem acesso de leitura ao Firebase.");
+      const current = await read.json(), next = transform(current);
+      if (next === undefined) return;
+      const write = await fetcher(url, { method: "PUT",
+        headers: { "Content-Type": "application/json", "if-match": etag }, body: JSON.stringify(next), signal: AbortSignal.timeout(5000) });
+      if (write.ok) return;
+      if (write.status !== 412) throw Error("Sem acesso de escrita ao Firebase.");
+    }
+    throw Error("Conflito ao publicar no Firebase.");
+  }
+  async function publish(change) {
+    const { eventId, version, oldPost, post } = change;
+    const before = contributions(oldPost), after = contributions(post);
+    for (const name of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      await transaction("heroStats/" + key(name), current => {
+        const node = current || { name, wins: 0, losses: 0 };
+        node.tournamentVersions = node.tournamentVersions || {};
+        node.tournamentApplied = node.tournamentApplied || {};
+        const previous = node.tournamentVersions[eventId];
+        if (previous && previous.version >= version) return undefined;
+        const old = previous || (node.tournamentApplied[eventId] ? before[name] : null), next = after[name];
+        node.name = name;
+        for (const f of ["wins", "losses"]) node[f] = Math.max(0, (Number(node[f]) || 0) + (next?.[f] || 0) - (old?.[f] || 0));
+        for (const [entry, sign] of [[old, -1], [next, 1]]) {
+          if (!entry?.opponent) continue;
+          node.vs = node.vs || {};
+          const k = key(entry.opponent), vs = node.vs[k] || { name: entry.opponent, wins: 0, losses: 0 };
+          for (const f of ["wins", "losses"]) vs[f] = Math.max(0, (Number(vs[f]) || 0) + sign * (entry[f] || 0));
+          node.vs[k] = vs;
+        }
+        node.tournamentVersions[eventId] = { version, wins: next?.wins || 0, losses: next?.losses || 0, opponent: next?.opponent || "" };
+        node.tournamentApplied[eventId] = true;
+        return node;
+      });
+    }
+    await transaction("posts/tournament_" + eventId, current => {
+      if (current && (current.tournamentVersion || 1) >= version) return undefined;
+      if (!post) return { hidden: true, tournamentVersion: version };
+      const result = { ...post, tournamentVersion: version };
+      if (current?.comments) result.comments = current.comments;
+      return result;
+    });
+  }
+  return { publish };
+}
+
+function createTournamentApi(E, store, publisher, env, clock = Date.now) {
+  const enc = new TextEncoder(), ttl = 7 * 86400000;
+  const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+  const random = n => crypto.getRandomValues(new Uint8Array(n));
+  const token = () => btoa(String.fromCharCode(...random(32))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
+  const sha = async s => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(String(s)))));
+  function equal(a, b) {
+    if (a.length !== b.length) return false;
+    let diff = 0; for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return diff === 0;
+  }
+  function pepper() {
+    const p = env("TOURNAMENT_PASSWORD_PEPPER");
+    if (!p || p.length < 32) throw Error("Segredo do servidor não configurado.");
+    return p;
+  }
+  async function passwordHash(password, salt) {
+    if (typeof password !== "string" || password.length < 8 || password.length > 128) {
+      E.fail("invalid-argument", "Use uma senha de 8 a 128 caracteres.");
+    }
+    const key = await crypto.subtle.importKey("raw", enc.encode(pepper()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const pre = await crypto.subtle.sign("HMAC", key, enc.encode(password));
+    const material = await crypto.subtle.importKey("raw", pre, "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: 600000 }, material, 256);
+    return hex(new Uint8Array(bits));
+  }
+  async function checkAdmin(value) {
+    const expected = env("TOURNAMENT_ADMIN_PASSWORD");
+    if (!expected || expected.length < 12 || expected.length > 128) throw Error("Senha administrativa do servidor não configurada.");
+    if (typeof value !== "string" || value.length > 128 || !equal(await sha(value), await sha(expected))) {
+      E.fail("permission-denied", "Senha de administrador incorreta.");
+    }
+  }
+  function codeOf(value) {
+    const code = String(value || "").trim().toUpperCase();
+    if (!/^[A-Z2-9]{8}$/.test(code)) E.fail("invalid-argument", "Código inválido.");
+    return code;
+  }
+  function newCode() {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const limit = 256 - (256 % alphabet.length);
+    let result = "";
+    while (result.length < 8) for (const b of random(16)) {
+      if (b < limit && result.length < 8) result += alphabet[b % alphabet.length];
+    }
+    return result;
+  }
+  async function session(role, code, playerId, version) {
+    const raw = token();
+    return { raw, record: { hash: await sha(raw), data: { role, code, playerId, version, expiresAt: clock() + ttl } } };
+  }
+  async function getSession(raw, code, role, t) {
+    if (typeof raw !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(raw)) return null;
+    const s = await store.session(await sha(raw));
+    if (!s || s.code !== code || s.role !== role || s.expiresAt <= clock()) return null;
+    if (role === "admin" && s.version !== t.adminVersion) return null;
+    if (role === "player") {
+      const p = t.players.find(x => x.id === s.playerId);
+      if (!p?.credential || p.credentialVersion !== s.version) return null;
+    }
+    return s;
+  }
+  async function identities(d, t) {
+    const [p, a] = await Promise.all([
+      getSession(d.playerToken, t.code, "player", t), getSession(d.adminToken, t.code, "admin", t)
+    ]);
+    return { playerId: p?.playerId || null, admin: !!a };
+  }
+  const needAdmin = a => { if (!a.admin) E.fail("permission-denied", "Entre como administrador."); };
+  const needPlayer = a => { if (!a.playerId) E.fail("permission-denied", "Entre com seu nome e senha."); };
+  async function load(code) {
+    const t = await store.load(code);
+    if (!t) E.fail("not-found", "Torneio não encontrado.");
+    return t;
+  }
+  async function limited(purpose, target, ip) {
+    const now = clock(), windowMs = 15 * 60000;
+    const keys = [["ip|" + purpose + "|" + ip, 60]];
+    if (target) keys.push(["target|" + purpose + "|" + target, 20]);
+    for (const [key, max] of keys) if (!await store.limit(await sha(key), now, windowMs, max)) {
+      E.fail("resource-exhausted", "Muitas tentativas. Tente novamente em 15 minutos.");
+    }
+  }
+  async function flush(code) {
+    let published = 0;
+    const start = Date.now(), jobs = await store.pending(code, 11);
+    for (const job of jobs.slice(0, 10)) {
+      if (Date.now() - start > 30000) break;
+      try { await publisher.publish(job.payload); await store.done(job.id); published++; }
+      catch (_) { return { published, pending: true }; }
+    }
+    return { published, pending: published < jobs.length };
+  }
+  async function tryFlush(code) {
+    try { return await flush(code); } catch (_) { return { published: 0, pending: true }; }
+  }
+  async function change(code, fn) {
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const t = await load(code), revision = t.revision;
+      const result = await fn(t);
+      t.revision = revision + 1;
+      const jobs = (result.jobs || []).map(e => ({ id: e.jobId, eventId: e.eventId, version: e.version, oldPost: e.oldPost, post: e.post }));
+      if (await store.save(code, revision, t, jobs, result.session?.record)) return { ...result, jobs };
+    }
+    E.fail("aborted", "O torneio mudou enquanto você salvava. Atualize e tente novamente.");
+  }
+  async function act(d, ip = "unknown") {
+    if (!d || typeof d !== "object" || Array.isArray(d)) E.fail("invalid-argument", "Pedido inválido.");
+    const action = d.action;
+    if (action === "list") {
+      const rows = await store.list();
+      return { tournaments: rows.map(t => E.publicView(t, null, false)).sort((a, b) => a.date - b.date) };
+    }
+    if (action === "create") {
+      await limited("admin", "", ip); await checkAdmin(d.password); pepper();
+      for (let n = 0; n < 8; n++) {
+        const code = newCode(), t = E.createTournament(d, code, clock());
+        const s = await session("admin", code, null, 1), ownerKey = token();
+        t.ownerKeyHash = await sha(ownerKey); t.adminVersion = 1;
+        if (await store.save(code, null, t, [], s.record)) return { code, adminToken: s.raw, ownerKey };
+      }
+      E.fail("internal", "Não foi possível gerar um código.");
+    }
+    const code = codeOf(d.code);
+    if (action === "get") {
+      const t = await load(code), a = await identities(d, t);
+      return { tournament: E.publicView(t, a.playerId, a.admin) };
+    }
+    if (action === "adminLogin") {
+      await limited("admin", code, ip); await checkAdmin(d.password);
+      const t = await load(code);
+      if (typeof d.ownerKey !== "string" || !t.ownerKeyHash || !equal(await sha(d.ownerKey), t.ownerKeyHash)) {
+        E.fail("permission-denied", "Chave do criador incorreta.");
+      }
+      const s = await session("admin", code, null, t.adminVersion);
+      await store.addSession(s.record); return { adminToken: s.raw };
+    }
+    if (action === "register" || action === "login") {
+      const playerId = String(d.playerId || "");
+      if (!/^[a-f0-9]{20}$/.test(playerId)) E.fail("invalid-argument", "Jogador inválido.");
+      await limited("player", code + "|" + playerId, ip);
+      if (action === "register") {
+        const salt = hex(random(16)), hash = await passwordHash(d.password, salt);
+        const result = await change(code, async t => {
+          const p = E.player(t, playerId);
+          if (p.credential) E.fail("already-exists", "Este nome já tem senha. Entre com a senha cadastrada.");
+          if (!["setup", "running"].includes(t.status)) E.fail("failed-precondition", "O torneio terminou.");
+          p.credential = { salt, hash }; p.credentialVersion++;
+          return { session: await session("player", code, playerId, p.credentialVersion) };
+        });
+        return { playerToken: result.session.raw };
+      }
+      const t = await load(code), p = E.player(t, playerId);
+      if (typeof d.password !== "string" || d.password.length < 8 || d.password.length > 128 || !p.credential ||
+          !equal(await passwordHash(d.password, p.credential.salt), p.credential.hash)) {
+        E.fail("permission-denied", "Nome ou senha incorretos.");
+      }
+      const s = await session("player", code, playerId, p.credentialVersion);
+      await store.addSession(s.record); return { playerToken: s.raw };
+    }
+    if (action === "logout") {
+      const role = d.role === "admin" ? "admin" : "player", raw = role === "admin" ? d.adminToken : d.playerToken;
+      if (typeof raw === "string" && /^[A-Za-z0-9_-]{43}$/.test(raw)) {
+        const h = await sha(raw), s = await store.session(h);
+        if (s?.code === code && s.role === role) await store.deleteSession(h);
+      }
+      return { ok: true };
+    }
+    if (action === "republish") {
+      const t = await load(code); needAdmin(await identities(d, t)); return await flush(code);
+    }
+    const supported = ["rotateOwnerKey", "pair", "start", "cancel", "reset", "draw", "begin", "choose", "report",
+      "correctResult", "correctPairs", "resetMatch", "reopen"];
+    if (!supported.includes(action)) E.fail("invalid-argument", "Ação inválida.");
+    const result = await change(code, async t => {
+      const auth = await identities(d, t);
+      let jobs = [], extra = {};
+      if (action === "rotateOwnerKey") {
+        needAdmin(auth); const ownerKey = token();
+        t.ownerKeyHash = await sha(ownerKey); t.adminVersion++;
+        const s = await session("admin", code, null, t.adminVersion);
+        extra = { ownerKey, adminToken: s.raw, session: s };
+      }
+      if (action === "pair") { needAdmin(auth); E.pair(t, d.pairings); }
+      if (action === "start") { needAdmin(auth); E.start(t); }
+      if (action === "cancel") { needAdmin(auth); E.cancel(t); }
+      if (action === "reset") {
+        needAdmin(auth); const p = E.player(t, d.playerId); p.credential = null; p.credentialVersion++;
+      }
+      if (action === "draw") { needPlayer(auth); E.draw(t, auth.playerId, d.round); }
+      if (action === "begin") { needPlayer(auth); E.begin(t, d.matchId, auth.playerId); }
+      if (action === "choose") { needPlayer(auth); E.choose(t, d.matchId, auth.playerId, d.hero, clock()); }
+      if (action === "report") {
+        const asAdmin = d.asAdmin === true;
+        if (asAdmin) needAdmin(auth); else needPlayer(auth);
+        const m = E.findMatch(t, d.matchId).match;
+        if (!Number.isSafeInteger(d.startedAt) || m.startedAt !== d.startedAt) {
+          E.fail("failed-precondition", "O combate mudou. Atualize antes de registrar.");
+        }
+        jobs = [E.report(t, d.matchId, auth.playerId, d.winnerId, d.fightNo, asAdmin, clock())];
+      }
+      if (action === "reopen") {
+        needAdmin(auth);
+        if (d.revision !== t.revision) E.fail("failed-precondition", "O torneio mudou. Atualize a tela.");
+        E.reopen(t, clock());
+      }
+      if (["correctResult", "correctPairs", "resetMatch"].includes(action)) {
+        needAdmin(auth);
+        if (d.revision !== t.revision) E.fail("failed-precondition", "O torneio mudou. Atualize a tela.");
+        jobs = action === "correctResult" ? E.correctResult(t, d.matchId, d.fightNo, d.winnerId, d.durationMs, clock())
+          : action === "correctPairs" ? E.correctPairs(t, d.round, d.pairs, clock()) : E.resetMatch(t, d.matchId, clock());
+      }
+      return { ...extra, jobs };
+    });
+    const publication = result.jobs.length ? await tryFlush(code) : null;
+    return { ok: true, ...(result.ownerKey ? { ownerKey: result.ownerKey, adminToken: result.adminToken } : {}),
+      publicationPending: !!publication?.pending };
+  }
+  const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS", "Cache-Control": "no-store" };
+  const response = (data, status = 200) => new Response(JSON.stringify(data), {
+    status, headers: { ...cors, "Content-Type": "application/json; charset=utf-8" }
+  });
+  async function handle(req) {
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+    if (req.method === "GET") {
+      try {
+        await store.load("HEALTH00");
+        const configured = ["TOURNAMENT_ADMIN_PASSWORD", "TOURNAMENT_PASSWORD_PEPPER",
+          "FIREBASE_WEB_API_KEY", "FIREBASE_DATABASE_URL", "FIREBASE_PUBLISH_EMAIL", "FIREBASE_PUBLISH_PASSWORD"]
+          .every(k => !!env(k));
+        return response({ service: "unmatched-tournament", database: true, secretsConfigured: configured, ok: configured });
+      } catch (_) { return response({ service: "unmatched-tournament", database: false, ok: false }, 503); }
+    }
+    if (req.method !== "POST") return response({ error: { message: "Método inválido." } }, 405);
+    try {
+      if (Number(req.headers.get("content-length") || 0) > 65536) return response({ error: { message: "Pedido muito grande." } }, 413);
+      const text = await req.text();
+      if (text.length > 65536) return response({ error: { message: "Pedido muito grande." } }, 413);
+      let d; try { d = JSON.parse(text); } catch (_) { return response({ error: { message: "Pedido inválido." } }, 400); }
+      const ip = (req.headers.get("x-forwarded-for") || "unknown").split(",")[0].trim().slice(0, 100);
+      return response({ result: await act(d?.data || d, ip) });
+    } catch (err) {
+      if (err instanceof E.TournamentError) {
+        const status = ({ "permission-denied": 403, "not-found": 404, "resource-exhausted": 429,
+          "already-exists": 409, "aborted": 409, "failed-precondition": 409 })[err.code] || 400;
+        return response({ error: { code: err.code, message: err.message } }, status);
+      }
+      return response({ error: { code: "internal", message: "Servidor indisponível ou configuração incompleta. Tente novamente." } }, 500);
+    }
+  }
+  return { handle, act };
+}
+
+return { E, makeStore, makePublisher, createTournamentApi };
+})();
+if (typeof Deno !== "undefined") {
+  const env = name => Deno.env.get(name);
+  const api = TournamentBundle.createTournamentApi(TournamentBundle.E, TournamentBundle.makeStore(env, fetch), TournamentBundle.makePublisher(env, fetch), env);
+  Deno.serve(api.handle);
+}
