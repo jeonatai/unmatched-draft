@@ -3920,6 +3920,67 @@ document.getElementById('btn-player-rank-back')?.addEventListener('click', () =>
 // ============================================================
 const H2H_PRIOR_GAMES = 4;   // peso do desempenho geral, em "partidas", frente ao histórico direto
 
+// Frases do confronto direto: uma para cada faixa de 2% da chance de vitória.
+// A posição na lista é a faixa (0 = 0–1%, 1 = 2–3%, ... 49 = 98–100%).
+// Para mudar uma frase, é só editar o texto da linha correspondente.
+const H2H_PHRASES = [
+    "Irá perder de certeza.",   // 0–1%
+    "Se ganhar, é um milagre.",   // 2–3%
+    "Só um milagre muito bem ensaiado salva.",   // 4–5%
+    "Vitória? Só em sonho.",   // 6–7%
+    "Precisa que tudo dê errado para o outro lado.",   // 8–9%
+    "Chance quase nula.",   // 10–11%
+    "Ainda respira… tecnicamente.",   // 12–13%
+    "Melhor rezar antes de começar.",   // 14–15%
+    "Quase sem esperança, mas a esperança é a última que morre.",   // 16–17%
+    "Pouquíssima chance de vencer.",   // 18–19%
+    "Precisa de muita sorte.",   // 20–21%
+    "Está bem difícil, mas não é impossível.",   // 22–23%
+    "Pouca chance de vencer.",   // 24–25%
+    "Só ganha se o adversário distrair no meio da partida.",   // 26–27%
+    "Tem chance, mas pequena.",   // 28–29%
+    "Zebra à vista: pode surpreender, mas é improvável.",   // 30–31%
+    "Está atrás, mas pode dar susto.",   // 32–33%
+    "Vai ter que se esforçar bem mais.",   // 34–35%
+    "Dá para tentar, mas o cenário não ajuda.",   // 36–37%
+    "Leve desvantagem, mas a virada é possível.",   // 38–39%
+    "Está na briga, ainda que um pouco atrás.",   // 40–41%
+    "Quase lá: falta pouco para equilibrar.",   // 42–43%
+    "Pequena desvantagem.",   // 44–45%
+    "Equilibrado, com leve vantagem para o outro lado.",   // 46–47%
+    "Duelo parelho: um detalhe decide.",   // 48–49%
+    "Cara ou coroa: pode cair para qualquer lado.",   // 50–51%
+    "Leve vantagem. Nada decidido.",   // 52–53%
+    "Talvez ganhe.",   // 54–55%
+    "Tem uma ligeira vantagem.",   // 56–57%
+    "Está um passo à frente.",   // 58–59%
+    "Favoritismo moderado.",   // 60–61%
+    "Boa chance de vencer.",   // 62–63%
+    "Leva vantagem, mas não pode relaxar.",   // 64–65%
+    "Tem o favoritismo.",   // 66–67%
+    "Muito bem posicionado.",   // 68–69%
+    "Grande chance de vitória.",   // 70–71%
+    "Deve ganhar na maioria das vezes.",   // 72–73%
+    "Vitória bem encaminhada.",   // 74–75%
+    "Só perde se facilitar.",   // 76–77%
+    "Favoritismo gigante.",   // 78–79%
+    "Só um azar sério tira a vitória.",   // 80–81%
+    "Muito provável que ganhe.",   // 82–83%
+    "Está com a mão na taça.",   // 84–85%
+    "Vitória quase garantida.",   // 86–87%
+    "Perder seria uma surpresa enorme.",   // 88–89%
+    "Se perder, é zebra histórica.",   // 90–91%
+    "Pode comemorar com antecedência.",   // 92–93%
+    "Praticamente já ganhou.",   // 94–95%
+    "Só um milagre impede a vitória.",   // 96–97%
+    "Vai ganhar de certeza.",   // 98–100%
+];
+
+function h2hPhrase(pct) {
+    const band = Math.max(0, Math.min(H2H_PHRASES.length - 1, Math.floor(pct / 2)));
+    return H2H_PHRASES[band];
+}
+
 function getH2HPlayerOptions() {
     return computePlayerRanking(allPostsData)
         .filter(r => !/^Jogador\s+\d+$/i.test(r.name))
@@ -4016,7 +4077,7 @@ function renderPlayerH2H() {
     const head = el('div', 'h2h-head');
     const side = (name, pct, cls, other) => {
         const box = el('div', 'h2h-side ' + cls + (pct > other ? ' fav' : ''));
-        box.append(el('div', 'h2h-name', name), el('div', 'h2h-pct', pct + '%'));
+        box.append(el('div', 'h2h-name', name), el('div', 'h2h-pct', pct + '%'), el('div', 'h2h-phrase', h2hPhrase(pct)));
         return box;
     };
     head.append(side(nameA, pctA, 'a', pctB), el('div', 'h2h-vs', 'VS'), side(nameB, pctB, 'b', pctA));
