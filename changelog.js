@@ -13,34 +13,21 @@ const CHANGELOG = {
             version: 'V0.9.9',
             rev: 12, // aumente este número para a janela aparecer de novo para quem já viu esta versão
             items: [
-                { icon: '🏆', text: 'A página inicial agora reúne as opções de criar e entrar em torneios no botão Torneio.' },
-                { icon: '✏️', text: 'O administrador pode corrigir confrontos já iniciados, vencedores e tempos dos combates do torneio.' },
-                { icon: '🔄', text: 'O administrador pode reiniciar um confronto ou reabrir um torneio cancelado por engano.' },
-                { icon: '🏆', text: 'As correções recalculam a classificação e ajustam o feed e as estatísticas. Rodadas posteriores podem precisar ser refeitas.' },
-                { icon: '🏆', text: 'Novo sistema suíço com rodadas, pontos, folgas, classificação e confrontos sem repetição.' },
-                { icon: '🎲', text: 'Na criação do torneio, escolha personagens fixos até o fim ou novo sorteio a cada rodada.' },
-                { icon: '🟢', text: 'Ao vivo mostra quem já sorteou e aguarda a rodada.' },
-                { icon: '🔐', text: 'Criar torneio exige senha de administrador. Escolha a quantidade de jogadores e defina manualmente os confrontos e as folgas de cada rodada.' },
-                { icon: '🏆', text: 'Torneios agora permitem eliminação normal ou dupla. Na dupla, o administrador define os confrontos de cada rodada e o jogador sai após duas derrotas.' },
-                { icon: '🏆', text: 'Torneios eliminatórios com acesso por senha, sorteio exclusivo por rodada, confrontos definidos pelo administrador e acompanhamento ao vivo.' },
-                { icon: '🎯', text: 'Os destaques de personagens no perfil consideram apenas duelos 1v1, Melhor de 3 e Sorteio Rápido com dois jogadores.' },
-                { icon: '✏️', text: 'O lápis do feed permite editar ou excluir partidas com a senha de administrador. Na Melhor de 3, é possível corrigir o vencedor e o tempo de cada combate.' },
-                { icon: '🖼️', text: 'Adicionar Partida agora aceita data, horário, duração, jogadores e vencedor em 1v1, 2v2 e Melhor de 3. Os personagens podem ser escolhidos pela imagem ou pela busca.' },
-                { icon: '⏳', text: 'As salas deixam de ser apagadas automaticamente após sete dias.' },
-                { icon: '🟢', text: 'Ao vivo mostra o status de cada jogador e a data e hora de criação da sala.' },
-                { icon: '🟢', text: 'O botão Ao vivo abre a lista de salas com jogadores, heróis revelados, cronômetros e histórico da Melhor de 3.' },
-                { icon: '🔒', text: 'A janela Ao vivo permite destruir uma sala com a senha de administrador.' },
-                { icon: '⚔️', text: 'Novo confronto direto entre jogadores: em Jogadores, escolha dois nomes e veja a chance de vitória de cada um.' },
-                { icon: '🗺️', text: 'Novo mapa grande: Navy Pier. Ele já entra no sorteio de mapas.' }
+                { icon: '🏆', text: 'Torneios pelo botão Torneio, com senha, confrontos manuais e modos de eliminação normal, dupla e suíço.' },
+                { icon: '🎲', text: 'Personagens fixos ou sorteados por rodada. Ao vivo mostra quem já sorteou.' },
+                { icon: '✏️', text: 'O administrador pode corrigir confrontos, vencedores e tempos, reiniciar confrontos e reabrir torneios. As correções ajustam o feed e as estatísticas.' },
+                { icon: '🖼️', text: 'Edite ou exclua partidas pelo feed e registre partidas manualmente com busca visual de heróis.' },
+                { icon: '🟢', text: 'Ao vivo mostra salas, jogadores, heróis, tempos e histórico. O admin pode remover salas. Elas não são apagadas após sete dias.' },
+                { icon: '🎯', text: 'Compare jogadores e veja os destaques de heróis dos duelos na área Jogadores.' },
+                { icon: '🗺️', text: 'Navy Pier entrou no sorteio de mapas.' }
             ]
         },
         {
             version: 'V0.9.8',
             rev: 19, // aumente este número para a janela aparecer de novo para quem já viu esta versão
             items: [
-                { icon: '🛠️', text: 'Correção de bugs.' },
-                { icon: '🎰', text: 'Novo sorteio de personagens com roleta: todos os heróis passam rápido na caixa (0,1 s cada) e, ao tocar em "Parar sorteio", o herói que está na tela é o sorteado. Vale em todos os modos: combate único, melhor de 3, equipes e Sorteio Rápido.' },
-                { icon: '🔒', text: 'Fim da partida: quando um jogador marca o vencedor, a partida é encerrada para todos e já vai para o feed na hora, sem depender do outro aparelho. Também aparece um aviso quando falta internet.' }
+                { icon: '🎰', text: 'Pare a roleta para sortear heróis em todos os modos.' },
+                { icon: '🔒', text: 'Ao declarar o vencedor, a partida termina para todos e vai ao feed. Há aviso quando falta conexão.' }
             ]
         }
     ]
