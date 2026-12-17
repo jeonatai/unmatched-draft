@@ -835,7 +835,7 @@ window.addEventListener('popstate', (e) => {
     stopRollCycle();
     rollUi.local = null;
     const editModal = document.getElementById('match-edit-modal');
-    if (editModal) editModal.style.display = 'none';
+    if (editModal?.open) editModal.close();
     const target = (e.state && e.state.appScreen) || 'screen-home';
     const knownTarget = !!document.getElementById(target);
     const st = e.state || {};
@@ -3259,136 +3259,8 @@ function buildMatchParticipants() {
 // ============================================================
 // Registra no feed e nas estatísticas uma partida jogada fora do site
 // (ex: presencialmente), sem precisar criar sala nem jogar pelo app.
-function updateAddMatchModeUI() {
-    const mode = document.querySelector('input[name="add-match-mode"]:checked')?.value || '1v1';
-    document.getElementById('add-match-1v1-fields').style.display = (mode === '1v1') ? 'block' : 'none';
-    document.getElementById('add-match-2v2-fields').style.display = (mode === '2v2') ? 'block' : 'none';
-}
-
-function openAddMatchScreen() {
-    const datalist = document.getElementById('add-match-heroes-datalist');
-    if (datalist && datalist.children.length === 0) {
-        PERSONAGENS.forEach(h => {
-            const opt = document.createElement('option');
-            opt.value = h.nome;
-            datalist.appendChild(opt);
-        });
-    }
-
-    ['add-match-p1-name', 'add-match-p1-hero', 'add-match-p2-name', 'add-match-p2-hero',
-     'add-match-a1-name', 'add-match-a1-hero', 'add-match-a2-name', 'add-match-a2-hero',
-     'add-match-b1-name', 'add-match-b1-hero', 'add-match-b2-name', 'add-match-b2-hero'
-    ].forEach(id => {
-        const el = document.getElementById(id);
-        if (!el) return;
-        el.value = '';
-        if (el.dataset.playerAutocomplete === 'true') updatePlayerNameGhost(el);
-    });
-
-    document.querySelector('input[name="add-match-mode"][value="1v1"]').checked = true;
-    updateAddMatchModeUI();
-}
-
-// Acha o herói pelo nome digitado (via datalist). Aceita correspondência
-// exata (ignorando maiúsculas/espaços) — se não encontrar, retorna null.
-function findHeroByName(typedName) {
-    const clean = (typedName || '').trim().toLowerCase();
-    if (!clean) return null;
-    return PERSONAGENS.find(h => h.nome.trim().toLowerCase() === clean) || null;
-}
-
-function submitAddMatch() {
-    const mode = document.querySelector('input[name="add-match-mode"]:checked')?.value || '1v1';
-
-    if (mode === '1v1') {
-        const p1Name = document.getElementById('add-match-p1-name').value.trim() || 'Jogador 1';
-        const p2Name = document.getElementById('add-match-p2-name').value.trim() || 'Jogador 2';
-        const p1Hero = findHeroByName(document.getElementById('add-match-p1-hero').value);
-        const p2Hero = findHeroByName(document.getElementById('add-match-p2-hero').value);
-        const winnerVal = document.getElementById('add-match-1v1-winner').value;
-
-        if (!p1Hero || !p2Hero) {
-            alert('Escolha os heróis dos 2 jogadores a partir da lista sugerida.');
-            return;
-        }
-
-        const isDraw = winnerVal === 'draw';
-        const p1 = { name: p1Name, hero: p1Hero.nome, colorClass: PLAYER_COLORS[1].class, won: winnerVal === '1' };
-        const p2 = { name: p2Name, hero: p2Hero.nome, colorClass: PLAYER_COLORS[2].class, won: winnerVal === '2' };
-        if (isDraw) p1.note = 'Empate';
-        const participants = [p1, p2];
-        const combats = [{
-            round: 1,
-            p1Hero: p1Hero.nome,
-            p2Hero: p2Hero.nome,
-            winnerName: isDraw ? null : (winnerVal === '1' ? p1Name : p2Name)
-        }];
-
-        db.ref('posts').push({
-            participants,
-            mode: 'manual-1v1',
-            combats,
-            durationMs: null,
-            timestamp: Date.now()
-        });
-
-        if (!isDraw) {
-            const winnerHero = winnerVal === '1' ? p1Hero.nome : p2Hero.nome;
-            const loserHero = winnerVal === '1' ? p2Hero.nome : p1Hero.nome;
-            recordHeroBattleResult([winnerHero], [loserHero]);
-        }
-    } else {
-        const a1Name = document.getElementById('add-match-a1-name').value.trim() || 'Jogador 1';
-        const a2Name = document.getElementById('add-match-a2-name').value.trim() || 'Jogador 2';
-        const b1Name = document.getElementById('add-match-b1-name').value.trim() || 'Jogador 3';
-        const b2Name = document.getElementById('add-match-b2-name').value.trim() || 'Jogador 4';
-        const a1Hero = findHeroByName(document.getElementById('add-match-a1-hero').value);
-        const a2Hero = findHeroByName(document.getElementById('add-match-a2-hero').value);
-        const b1Hero = findHeroByName(document.getElementById('add-match-b1-hero').value);
-        const b2Hero = findHeroByName(document.getElementById('add-match-b2-hero').value);
-        const winnerVal = document.getElementById('add-match-2v2-winner').value;
-
-        if (!a1Hero || !a2Hero || !b1Hero || !b2Hero) {
-            alert('Escolha os heróis dos 4 jogadores a partir da lista sugerida.');
-            return;
-        }
-
-        const isDraw = winnerVal === 'draw';
-        const teamAHeroes = [a1Hero.nome, a2Hero.nome];
-        const teamBHeroes = [b1Hero.nome, b2Hero.nome];
-
-        const participants = [
-            { name: a1Name, hero: a1Hero.nome, colorClass: PLAYER_COLORS[1].class, won: winnerVal === 'A', note: 'Equipe A' + (isDraw ? ' (Empate)' : '') },
-            { name: b1Name, hero: b1Hero.nome, colorClass: PLAYER_COLORS[2].class, won: winnerVal === 'B', note: 'Equipe B' + (isDraw ? ' (Empate)' : '') },
-            { name: a2Name, hero: a2Hero.nome, colorClass: PLAYER_COLORS[3].class, won: winnerVal === 'A', note: 'Equipe A' + (isDraw ? ' (Empate)' : '') },
-            { name: b2Name, hero: b2Hero.nome, colorClass: PLAYER_COLORS[4].class, won: winnerVal === 'B', note: 'Equipe B' + (isDraw ? ' (Empate)' : '') }
-        ];
-        const combats = [{
-            round: 1,
-            p1Hero: teamAHeroes.join(' & '),
-            p2Hero: teamBHeroes.join(' & '),
-            winnerName: isDraw ? null : ('Equipe ' + winnerVal)
-        }];
-
-        db.ref('posts').push({
-            participants,
-            mode: 'manual-team',
-            combats,
-            durationMs: null,
-            timestamp: Date.now()
-        });
-
-        if (!isDraw) {
-            recordHeroBattleResult(
-                winnerVal === 'A' ? teamAHeroes : teamBHeroes,
-                winnerVal === 'A' ? teamBHeroes : teamAHeroes
-            );
-        }
-    }
-
-    alert('Partida registrada! Ela já aparece no feed e nas estatísticas dos heróis.');
-    showScreen('screen-tools');
-}
+function openAddMatchScreen() { window.MatchManager.openAdd(); }
+function submitAddMatch() { return window.MatchManager.submitAdd(); }
 
 let feedRef = null;
 let playerRankHiddenRef = null;
@@ -4789,17 +4661,10 @@ document.getElementById('btn-hero-matches')?.addEventListener('click', () => { i
 document.getElementById('btn-hero-matches-back')?.addEventListener('click', () => window.history.back());
 
 // ============================================================
-// EDITAR / EXCLUIR PARTIDA (botão ✏️ na lista de partidas do herói)
-// ============================================================
-// Exige a senha do administrador (pedida uma vez por visita). Ao salvar ou
-// excluir, o post é atualizado no Firebase e as estatísticas são corrigidas na
-// hora: o que a partida antiga contava é desfeito e o que a nova conta é somado,
-// então o Ranking, as porcentagens e os confrontos já saem certos.
-// Partidas de 1x1 podem ser editadas por inteiro (jogadores, heróis, vencedor,
-// data). Melhor de 3, equipes e todos contra todos permitem mudar a data ou excluir.
+// Edição e exclusão de partidas pelo administrador
+// A janela e os resultados são tratados em match-manager.js.
 const ADMIN_PASSWORD = 'bolas';
 let adminUnlocked = false;
-let matchEditCtx = null;
 
 function ensureAdmin() {
     if (adminUnlocked) return true;
@@ -4810,192 +4675,12 @@ function ensureAdmin() {
     return true;
 }
 
-// Soma/subtrai da tabela de estatísticas a diferença entre a partida antiga e a nova
-// (oldPost = null: partida nova; newPost = null: partida excluída).
-async function applyStatsDelta(oldPost, newPost) {
-    const before = oldPost ? aggregateHeroStatsFromPosts({ x: oldPost }).agg : {};
-    const after = newPost ? aggregateHeroStatsFromPosts({ x: newPost }).agg : {};
-    const deltas = {};
-    new Set([...Object.keys(before), ...Object.keys(after)]).forEach(name => {
-        const a = before[name] || { wins: 0, losses: 0, vs: {} };
-        const b = after[name] || { wins: 0, losses: 0, vs: {} };
-        const d = { wins: b.wins - a.wins, losses: b.losses - a.losses, vs: {} };
-        new Set([...Object.keys(a.vs), ...Object.keys(b.vs)]).forEach(opp => {
-            const av = a.vs[opp] || { wins: 0, losses: 0 };
-            const bv = b.vs[opp] || { wins: 0, losses: 0 };
-            if (bv.wins !== av.wins || bv.losses !== av.losses) d.vs[opp] = { wins: bv.wins - av.wins, losses: bv.losses - av.losses };
-        });
-        if (d.wins || d.losses || Object.keys(d.vs).length) deltas[name] = d;
-    });
-    if (!Object.keys(deltas).length) return;
-
-    await db.ref('heroStats').transaction(cur => {
-        cur = cur || {};
-        Object.entries(deltas).forEach(([name, d]) => {
-            const key = heroKey(name);
-            const node = cur[key] || { name, wins: 0, losses: 0 };
-            node.name = name;
-            node.wins = Math.max(0, (node.wins || 0) + d.wins);
-            node.losses = Math.max(0, (node.losses || 0) + d.losses);
-            Object.entries(d.vs).forEach(([opp, v]) => {
-                const vkey = heroKey(opp);
-                node.vs = node.vs || {};
-                const vn = node.vs[vkey] || { name: opp, wins: 0, losses: 0 };
-                vn.name = opp;
-                vn.wins = Math.max(0, (vn.wins || 0) + v.wins);
-                vn.losses = Math.max(0, (vn.losses || 0) + v.losses);
-                node.vs[vkey] = vn;
-            });
-            cur[key] = node;
-        });
-        return cur;
-    });
-}
-
 // Descarta os dados em memória para que Ranking, herói e partidas sejam relidos
 function refreshAfterMatchChange() {
     heroStatsCache = null;
     heroRankRows = null;
     heroMatchLogs = null;
 }
-
-function toLocalInputValue(ts) {
-    const d = new Date(ts || Date.now());
-    const pad = n => String(n).padStart(2, '0');
-    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
-}
-
-function fillHeroSelect(select, current) {
-    select.innerHTML = '';
-    const blank = document.createElement('option');
-    blank.value = '';
-    blank.innerText = 'Escolha o herói...';
-    select.appendChild(blank);
-    const names = PERSONAGENS.map(p => p.nome);
-    if (current && !names.includes(current)) {   // nome antigo que não existe mais na lista
-        const old = document.createElement('option');
-        old.value = current;
-        old.innerText = current + ' (nome antigo)';
-        select.appendChild(old);
-    }
-    PERSONAGENS.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).forEach(p => {
-        const o = document.createElement('option');
-        o.value = p.nome;
-        o.innerText = p.nome;
-        select.appendChild(o);
-    });
-    select.value = current || '';
-}
-
-async function openMatchEdit(postId) {
-    if (!ensureAdmin()) return;
-    let post;
-    try {
-        post = (await db.ref('posts/' + postId).once('value')).val();
-    } catch (e) {
-        alert('Não foi possível abrir a partida. Verifique sua internet.');
-        return;
-    }
-    if (!post) {
-        alert('Essa partida não existe mais.');
-        refreshAfterMatchChange();
-        if (currentHeroName) renderHeroMatches(currentHeroName);
-        return;
-    }
-
-    const parts = post.participants || [];
-    const combat = (post.combats || [])[0] || null;
-    const fullEdit = post.mode !== 'bestof3' && parts.length <= 2 && (post.combats || []).length <= 1;
-    matchEditCtx = { postId, old: post, fullEdit };
-
-    document.getElementById('me-date').value = toLocalInputValue(post.timestamp);
-    document.getElementById('me-fields').style.display = fullEdit ? 'block' : 'none';
-    document.getElementById('match-edit-note').innerText = fullEdit
-        ? 'Complete ou corrija os dados da partida.'
-        : 'Esta partida é de Melhor de 3, equipes ou todos contra todos: aqui dá para mudar a data ou excluir a partida inteira.';
-
-    if (fullEdit) {
-        const p1 = parts[0] || {}, p2 = parts[1] || {};
-        document.getElementById('me-name1').value = p1.name || '';
-        document.getElementById('me-name2').value = p2.name || '';
-        updatePlayerNameGhost(document.getElementById('me-name1'));
-        updatePlayerNameGhost(document.getElementById('me-name2'));
-        fillHeroSelect(document.getElementById('me-hero1'), p1.hero || (combat && combat.p1Hero) || '');
-        fillHeroSelect(document.getElementById('me-hero2'), p2.hero || (combat && combat.p2Hero) || '');
-        const isDraw = !parts.some(p => p && p.won) && parts.some(p => p && p.note && /empate/i.test(p.note));
-        const winner = p1.won ? '1' : (p2.won ? '2' : (isDraw ? '0' : ''));
-        document.querySelectorAll('input[name="me-winner"]').forEach(r => { r.checked = r.value === winner; });
-    }
-    document.getElementById('match-edit-modal').style.display = 'flex';
-}
-
-function closeMatchEdit() {
-    document.getElementById('match-edit-modal').style.display = 'none';
-    matchEditCtx = null;
-}
-
-async function saveMatchEdit() {
-    if (!matchEditCtx) return;
-    const { postId, old, fullEdit } = matchEditCtx;
-    const dateVal = document.getElementById('me-date').value;
-    const ts = dateVal ? new Date(dateVal).getTime() : (old.timestamp || Date.now());
-    if (isNaN(ts)) { alert('Data inválida.'); return; }
-
-    let fields = { timestamp: ts };
-    if (fullEdit) {
-        const name1 = document.getElementById('me-name1').value.trim() || 'Jogador 1';
-        const name2 = document.getElementById('me-name2').value.trim() || 'Jogador 2';
-        const hero1 = document.getElementById('me-hero1').value;
-        const hero2 = document.getElementById('me-hero2').value;
-        const checked = document.querySelector('input[name="me-winner"]:checked');
-        if (!hero1 || !hero2) { alert('Escolha o herói dos dois jogadores.'); return; }
-        if (!checked) { alert('Escolha quem venceu (ou Empate).'); return; }
-        if (name1.toLowerCase() === name2.toLowerCase()) { alert('Cada jogador precisa ter um nome diferente.'); return; }
-
-        const w = checked.value;
-        const isDraw = w === '0';
-        const p1 = { name: name1, hero: hero1, colorClass: PLAYER_COLORS[1].class, won: w === '1' };
-        const p2 = { name: name2, hero: hero2, colorClass: PLAYER_COLORS[2].class, won: w === '2' };
-        if (isDraw) p1.note = 'Empate';
-        const combat = { round: 1, p1Hero: hero1, p2Hero: hero2, winnerName: isDraw ? null : (w === '1' ? name1 : name2) };
-        const oldDuration = ((old.combats || [])[0] || {}).durationMs;
-        if (oldDuration != null) combat.durationMs = oldDuration;
-        fields = { ...fields, participants: [p1, p2], combats: [combat], mode: old.mode || 'manual-1v1' };
-    }
-
-    const btn = document.getElementById('me-save');
-    btn.disabled = true;
-    try {
-        await db.ref('posts/' + postId).update(fields);
-        await applyStatsDelta(old, { ...old, ...fields });
-        closeMatchEdit();
-        refreshAfterMatchChange();
-        if (currentHeroName) renderHeroMatches(currentHeroName);
-    } catch (e) {
-        alert('Não foi possível salvar. Verifique sua internet e tente de novo.');
-    }
-    btn.disabled = false;
-}
-
-async function deleteMatchFromEdit() {
-    if (!matchEditCtx) return;
-    const { postId, old } = matchEditCtx;
-    if (!window.confirm('Excluir esta partida definitivamente?\n\nEla some do feed e as estatísticas e o ranking são corrigidos.')) return;
-    try {
-        await db.ref('posts/' + postId).remove();
-        await applyStatsDelta(old, null);
-        closeMatchEdit();
-        refreshAfterMatchChange();
-        if (currentHeroName) renderHeroMatches(currentHeroName);
-    } catch (e) {
-        alert('Não foi possível excluir. Verifique sua internet e tente de novo.');
-    }
-}
-
-document.getElementById('me-save')?.addEventListener('click', saveMatchEdit);
-document.getElementById('me-cancel')?.addEventListener('click', closeMatchEdit);
-document.getElementById('me-delete')?.addEventListener('click', deleteMatchFromEdit);
-document.getElementById('match-edit-modal')?.addEventListener('click', (e) => { if (e.target.id === 'match-edit-modal') closeMatchEdit(); });
 
 // ============================================================
 // RANKING DE HERÓIS (todos os heróis, do mais forte ao mais fraco)
@@ -6676,33 +6361,14 @@ function renderFeed(posts) {
             topRow.appendChild(document.createElement('span'));
         }
 
-        const deleteBtn = document.createElement('button');
-        deleteBtn.type = 'button';
-        deleteBtn.className = 'feed-delete-btn';
-        deleteBtn.innerText = '🗑️';
-        deleteBtn.title = 'Apagar post';
-        deleteBtn.onclick = () => {
-            const pass = window.prompt('Digite a senha para gerenciar este post:');
-            if (pass === null) return;
-            if (pass !== 'bolas') {
-                alert('Senha incorreta. Nada foi alterado.');
-                return;
-            }
-            const wantsDelete = window.confirm(
-                'Senha correta!\n\n' +
-                'Toque OK para APAGAR esse post definitivamente,\n' +
-                'ou Cancelar para apenas OCULTAR ele do feed (fica escondido, mas não é apagado).'
-            );
-            if (wantsDelete) {
-                db.ref('posts/' + postId).remove()
-                    .then(() => applyStatsDelta(post, null))
-                    .then(() => refreshAfterMatchChange())
-                    .catch(() => {});
-            } else {
-                db.ref('posts/' + postId + '/hidden').set(true);
-            }
-        };
-        topRow.appendChild(deleteBtn);
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'feed-delete-btn feed-edit-btn';
+        editBtn.innerText = '✏️';
+        editBtn.title = 'Editar ou excluir partida';
+        editBtn.setAttribute('aria-label', 'Editar ou excluir partida');
+        editBtn.onclick = () => openMatchEdit(postId);
+        topRow.appendChild(editBtn);
 
         div.appendChild(topRow);
 
@@ -7514,9 +7180,6 @@ window.addEventListener('DOMContentLoaded', () => {
         openAddMatchScreen();
     };
     document.getElementById('btn-back-add-match').onclick = () => showScreen('screen-tools');
-    document.querySelectorAll('input[name="add-match-mode"]').forEach(radio => {
-        radio.addEventListener('change', updateAddMatchModeUI);
-    });
     document.getElementById('btn-submit-add-match').onclick = submitAddMatch;
     document.getElementById('btn-hero-stats-back').onclick = () => {
         if (heroStackDepth() > 1) window.history.back(); else goToHeroRank(true);

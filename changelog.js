@@ -11,8 +11,10 @@ const CHANGELOG = {
     versions: [
         {
             version: 'V0.9.9',
-            rev: 4, // aumente este número para a janela aparecer de novo para quem já viu esta versão
+            rev: 5, // aumente este número para a janela aparecer de novo para quem já viu esta versão
             items: [
+                { icon: '✏️', text: 'O lápis do feed permite editar ou excluir partidas com a senha de administrador. Na Melhor de 3, é possível corrigir o vencedor e o tempo de cada combate.' },
+                { icon: '🖼️', text: 'Adicionar Partida agora aceita data, horário, duração, jogadores e vencedor em 1v1, 2v2 e Melhor de 3. Os personagens podem ser escolhidos pela imagem ou pela busca.' },
                 { icon: '⏳', text: 'As salas deixam de ser apagadas automaticamente após sete dias.' },
                 { icon: '🟢', text: 'Ao vivo mostra o status de cada jogador e a data e hora de criação da sala.' },
                 { icon: '🟢', text: 'O botão Ao vivo abre a lista de salas com jogadores, heróis revelados, cronômetros e histórico da Melhor de 3.' },
