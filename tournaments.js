@@ -91,7 +91,7 @@
   }
   function menu() {
     screen("menu", "Torneios");
-    content.append(el("p", "t-help", "Crie uma eliminatória ou entre usando o código do torneio."),
+    content.append(el("p", "t-help", "Crie um torneio ou entre usando o código."),
       actions(btn("Criar torneio", createForm), btn("Entrar com código", joinForm, "t-secondary")));
   }
   function joinForm() {
@@ -640,8 +640,7 @@
   window.openTournamentByCode = launchCode;
   $("t-close").addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => { if (!dialog.open) stop(); });
-  $("btn-go-tournament-create").addEventListener("click", () => launch("create"));
-  $("btn-go-tournament-join").addEventListener("click", () => launch("join"));
+  $("btn-go-tournament").addEventListener("click", () => launch("menu"));
   async function updateLive() {
     const live = $("live-rooms-dialog"), block = $("live-tournaments-block");
     if (document.hidden || !live?.open || !block || liveBusy) return;
