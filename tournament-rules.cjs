@@ -68,7 +68,7 @@ function build() {
     const liveSpec = at(liveRoom, "spec");
     const liveSide = and(auth, exists(child(at(base, "liveLinks"), "$liveId")),
         or(member(val(at(liveSpec, "a"))), member(val(at(liveSpec, "b")))));
-    const liveFight = val(at("newData.parent()", "fightNo"));
+    const liveFight = "(" + val(at("newData.parent()", "fightNo")) + " + '')";
     const liveHero = sideKey => and(liveSide, "newData.isString()",
         exists(child(at(liveRoom, "started"), liveFight)),
         eq("newData.val()", val(child(child(at(liveRoom, "sealed"), liveFight), val(at(liveSpec, sideKey))))));
