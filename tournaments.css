@@ -82,3 +82,11 @@ textarea.t-input { min-height: 100px; resize: vertical; }
 #tournament-dialog [hidden] { display: none !important; }
 .t-pair-item { display: grid; gap: 4px; }
 .t-pair-history { margin: 0; padding: 5px 9px; border-left: 2px solid #d7a34c; border-radius: 4px; background: #332c24; color: #f1cc87; font-size: 12px; line-height: 1.4; }
+#live-tournaments-block [hidden] { display: none !important; }
+.t-live-tournament-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.t-live-tournament-header h3 { margin: 0; overflow-wrap: anywhere; }
+#live-tournaments-block button.t-live-delete-button { min-height: 32px; width: 32px; padding: 4px; color: #ff9ba5; background: #38262d; border: 1px solid #75424d; }
+.t-live-delete-form { display: grid; gap: 10px; padding: 12px; border: 1px solid #75424d; border-radius: 10px; background: #282229; }
+.t-live-delete-form p { margin: 0; color: #bac5d4; font-size: 13px; }
+.t-live-delete-form .t-live-delete-error { color: #ff9ba5; }
+#live-tournaments-block button.t-danger { color: #ffabb4; background: #38262d; border: 1px solid #75424d; }

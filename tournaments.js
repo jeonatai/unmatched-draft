@@ -6,6 +6,7 @@
     const C = window.TournamentCore, F = window.TournamentFirebase, Sim = window.TournamentSimulation;
     const state = { screen: "", code: "", pid: "", admin: false, last: "", pairRows: [], sim: null };
     let busy = false, poll = null, tick = null, livePoll = null, liveBusy = false, adminRefreshing = false, lastAdminFetch = 0;
+    let deleteTarget = null, deletingTournament = false;
     const heroes = () => PERSONAGENS.map(h => h.nome);
     const el = (tag, cls = "", text = "") => {
         const n = document.createElement(tag); if (cls) n.className = cls; if (text !== "") n.textContent = text; return n;
@@ -610,6 +611,23 @@
         if (!dialog.open) { if ($("live-rooms-dialog")?.open) $("live-rooms-dialog").close(); dialog.showModal(); }
         run(() => tournamentEntry(raw));
     }
+    function resetTournamentDelete() {
+        deleteTarget = null;
+        const form = $("t-live-delete-form"), email = $("t-live-delete-email"), pass = $("t-live-delete-password"), error = $("t-live-delete-error");
+        if (form) form.hidden = true;
+        if (email) email.value = "";
+        if (pass) pass.value = "";
+        if (error) { error.textContent = ""; error.hidden = true; }
+    }
+    function requestTournamentDelete(code, title) {
+        if (deletingTournament) return;
+        resetTournamentDelete(); deleteTarget = { code, title };
+        const form = $("t-live-delete-form"), notice = $("t-live-delete-notice");
+        $("t-live-delete-title").textContent = "Destruir torneio · " + title;
+        if (notice) notice.hidden = true;
+        form.hidden = false; $("t-live-delete-email").focus();
+        form.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
     async function updateLive() {
         const live = $("live-rooms-dialog"), block = $("live-tournaments-block"), list = $("live-tournaments-list");
         if (!live?.open || !block || liveBusy) return;
@@ -621,7 +639,11 @@
             list.replaceChildren();
             if (!data.length) list.append(help("Nenhum torneio aberto."));
             data.forEach(({ meta, matches, drawn }, i) => {
-                const t = entries[i], c = card(meta.title);
+                const t = entries[i], c = card(), header = el("div", "t-live-tournament-header");
+                const trash = button("🗑", () => requestTournamentDelete(t.code, meta.title), "t-live-delete-button");
+                trash.type = "button"; trash.title = "Destruir torneio com acesso de administrador";
+                trash.setAttribute("aria-label", "Destruir o torneio " + meta.title);
+                header.append(el("h3", "", meta.title), trash); c.append(header);
                 c.append(help(dateText(meta.date) + " · " + (meta.mode === "bestof3" ? "Melhor de 3" : "1v1")
                     + " · " + (meta.elimination === "swiss" ? "Suíço" : meta.elimination === "double" ? "Dupla eliminação" : "Eliminação normal")));
                 if (meta.elimination === "swiss") c.append(standingsCard(meta, C.publicStandings(meta, matches)));
@@ -651,10 +673,24 @@
     $("t-close")?.addEventListener("click", () => dialog.close());
     dialog?.addEventListener("close", () => { clearInterval(poll); clearInterval(tick); state.screen = ""; });
     const live = $("live-rooms-dialog");
+    $("t-live-delete-cancel")?.addEventListener("click", () => { if (!deletingTournament) resetTournamentDelete(); });
+    $("t-live-delete-form")?.addEventListener("submit", async event => {
+        event.preventDefault(); if (!deleteTarget || deletingTournament) return;
+        const target = deleteTarget, email = $("t-live-delete-email"), pass = $("t-live-delete-password");
+        const error = $("t-live-delete-error"), confirm = $("t-live-delete-confirm"), notice = $("t-live-delete-notice");
+        deletingTournament = true; confirm.disabled = true; error.hidden = true;
+        try {
+            await F.destroy(target.code, email.value, pass.value);
+            resetTournamentDelete(); notice.textContent = "Torneio destruído. Os resultados publicados permanecem no feed."; notice.hidden = false;
+            await updateLive();
+        } catch (e) { error.textContent = friendly(e); error.hidden = false; pass.value = ""; }
+        finally { deletingTournament = false; confirm.disabled = false; }
+    });
     if (live) {
         new MutationObserver(() => {
             clearInterval(livePoll);
             if (live.open) { updateLive(); livePoll = setInterval(updateLive, 15000); }
+            else if (!deletingTournament) resetTournamentDelete();
         }).observe(live, { attributes: true, attributeFilter: ["open"] });
         setInterval(() => { if (live.open) live.querySelectorAll("[data-t-start]").forEach(n => { n.textContent = duration(Date.now() - Number(n.dataset.tStart)); }); }, 1000);
     }

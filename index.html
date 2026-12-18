@@ -27,7 +27,7 @@
     <link rel="stylesheet" href="style.css?v=0995resume1">
     <link rel="stylesheet" href="live-rooms.css?v=20261217b">
     <link rel="stylesheet" href="match-manager.css?v=20261217f">
-    <link rel="stylesheet" href="tournaments.css?v=0996history1">
+    <link rel="stylesheet" href="tournaments.css?v=0997delete1">
 </head>
 <body class="is-home-screen">
 
@@ -592,6 +592,18 @@
             <section id="live-tournaments-block" hidden>
                 <h3>Torneios abertos</h3>
                 <div id="live-tournaments-list" class="t-stack"></div>
+                <form id="t-live-delete-form" class="t-live-delete-form" hidden>
+                    <strong id="t-live-delete-title">Destruir torneio</strong>
+                    <p>O torneio, os sorteios e os confrontos serão removidos para todos. Os resultados já publicados permanecem no feed.</p>
+                    <label class="t-field">E-mail do administrador<input id="t-live-delete-email" class="t-input" type="email" autocomplete="username" required></label>
+                    <label class="t-field">Senha do administrador<input id="t-live-delete-password" class="t-input" type="password" autocomplete="current-password" required></label>
+                    <p id="t-live-delete-error" class="t-live-delete-error" role="alert" hidden></p>
+                    <div class="t-actions">
+                        <button id="t-live-delete-cancel" class="t-secondary" type="button">Cancelar</button>
+                        <button id="t-live-delete-confirm" class="t-danger" type="submit">Destruir torneio</button>
+                    </div>
+                </form>
+                <p id="t-live-delete-notice" class="t-help" role="status" hidden></p>
             </section>
             <form id="live-room-delete-form" class="live-delete-form" hidden>
                 <strong id="live-delete-target">Destruir sala</strong>
@@ -681,10 +693,10 @@
 <script src="match-manager.js?v=20261217g"></script>
     <script src="live-rooms.js?v=20261217b"></script>
     <script src="tournament-core.js?v=0996history1"></script>
-    <script src="tournament-firebase.js?v=0995resume1"></script>
+    <script src="tournament-firebase.js?v=0997delete1"></script>
     <script src="tournament-simulator.js?v=0995resume1"></script>
-    <script src="tournaments.js?v=0996history1"></script>
-    <script src="changelog.js?v=0996history1"></script>
+    <script src="tournaments.js?v=0997delete1"></script>
+    <script src="changelog.js?v=0997delete1"></script>
 
 
 </body>

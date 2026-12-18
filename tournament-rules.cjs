@@ -11,6 +11,8 @@ function build() {
     const auth = "auth != null", base = child(at("root", "tournamentsV2"), "$code");
     const meta = at(base, "meta"), owner = and(auth, eq(val(at(meta, "ownerUid")), "auth.uid"));
     const admin = and(auth, eq(val(child(at("root", "tournamentAdminsV2"), "auth.uid")), "true"));
+    const openTournament = or(eq(val(at(meta, "status")), lit("setup")), eq(val(at(meta, "status")), lit("running")));
+    const adminDelete = and(admin, not("newData.exists()"), openTournament);
     const member = pid => and(auth, eq(val(child(at(base, "members"), pid)), "auth.uid"));
     const match = child(at(base, "matches"), "$room"), ms = at(match, "spec");
     const a = val(at(ms, "a")), b = val(at(ms, "b"));
@@ -138,12 +140,13 @@ function build() {
         eq(val(at("newData", "participants", "0", "won")), "(" + pw + " === " + pa + ")"),
         eq(val(at("newData", "participants", "1", "won")), "(" + pw + " === " + pb + ")"));
     const oldBase = child(at("root", "tournamentsV2"), val(at("data", "tournament", "key")));
-    const deletePost = and(auth, "data.exists()", not("newData.exists()"),
-        eq(val(at(oldBase, "meta", "ownerUid")), "auth.uid"));
+    const deletePost = and(auth, "data.exists()", not("newData.exists()"), or(
+        eq(val(at(oldBase, "meta", "ownerUid")), "auth.uid"),
+        and(admin, "$postId.matches(/^tv2_/)", "data.child('tournament/key').isString()", not(exists(oldBase)))));
     return { rules: {
         tournamentAdminsV2: { "$uid": { ".read": and(auth, eq("$uid", "auth.uid")), ".write": false } },
         tournamentsV2: { "$code": {
-            ".read": owner, ".write": owner,
+            ".read": owner, ".write": or(owner, adminDelete),
             meta: { ".read": true, ".write": and(admin, not("data.exists()"),
                 "$code.matches(/^[a-z2-9]{8}$/)", eq(val(at("newData", "ownerUid")), "auth.uid")),
                 ".validate": and("newData.hasChildren(['ownerUid','revision','players','status'])",
@@ -189,8 +192,8 @@ function build() {
                 } }
             } }
         } },
-        tournamentIndexV2: { ".read": true, "$code": { ".write": owner } },
-        tournamentLiveV2: { ".read": true, "$code": { ".write": owner, "$liveId": liveFields } },
+        tournamentIndexV2: { ".read": true, "$code": { ".write": or(owner, adminDelete) } },
+        tournamentLiveV2: { ".read": true, "$code": { ".write": or(owner, adminDelete), "$liveId": liveFields } },
         posts: { "$postId": { ".write": or(postCheck, deletePost), comments: { "$commentId": {
             ".write": and("$postId.matches(/^tv2_/)", "data.parent().parent().child('tournament/key').isString()",
                 not("data.exists()"), "newData.hasChildren(['name','text','timestamp'])", "newData.child('name').isString()",

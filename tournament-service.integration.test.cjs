@@ -112,3 +112,21 @@ test("suíço inicia todos pelo administrador e mantém os resultados públicos"
     assert.equal(Object.keys(live).length, 3);
     assert.equal(live.r1m2.state, "bye");
 });
+
+test("destruição exige conta autorizada e mantém os posts existentes", async () => {
+    await F.adminLogin("admin@example.org", "Senha-segura-123");
+    const code = await F.create({ title: "Copa a excluir", date: Date.now(), names: ["Ana", "Bia"], mode: "single",
+        poolSize: 2, elimination: "single", heroMode: "round" }, ["A", "B", "C", "D"]);
+    const user = (await apps[2].auth().createUserWithEmailAndPassword("outro@example.org", "Senha-outro-123")).user;
+    await apps[2].auth().signOut();
+    await assert.rejects(F.destroy(code, "admin@example.org", "senha-incorreta"));
+    await assert.rejects(F.destroy(code, "outro@example.org", "Senha-outro-123"));
+    assert((await F.meta(code)));
+    await env.withSecurityRulesDisabled(async ctx => {
+        await ctx.database().ref("tournamentAdminsV2/" + user.uid).set(true);
+        await ctx.database().ref("posts/tv2_" + code + "_room_1").set({ tournament: { key: code }, text: "resultado" });
+    });
+    await F.destroy(code, "outro@example.org", "Senha-outro-123");
+    assert.equal(await F.meta(code), null);
+    assert((await apps[0].database().ref("posts/tv2_" + code + "_room_1").get()).exists());
+});

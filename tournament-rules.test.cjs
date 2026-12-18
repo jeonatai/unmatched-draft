@@ -96,3 +96,23 @@ test("no suíço somente o administrador inicia a rodada", () => {
         assert(!evaluate(expr, tree, "tournamentsV2/abcdef23/matches/room1/begun", 200, player, v));
     }
 });
+
+test("somente administradores autorizados podem destruir torneios abertos de terceiros", () => {
+    const tree = fixture(); tree.tournamentAdminsV2.admin2 = true;
+    tree.tournamentIndexV2 = { abcdef23: { status: "running" } };
+    tree.tournamentLiveV2 = { abcdef23: { r1m0: { state: "ready" } } };
+    const admin = { uid: "admin2" }, player = { uid: "u0" };
+    const paths = ["tournamentsV2/abcdef23", "tournamentIndexV2/abcdef23", "tournamentLiveV2/abcdef23"];
+    const exprs = [rules.tournamentsV2.$code[".write"], rules.tournamentIndexV2.$code[".write"], rules.tournamentLiveV2.$code[".write"]];
+    paths.forEach((p, i) => {
+        assert(evaluate(exprs[i], tree, p, null, admin, { $code: "abcdef23" }));
+        assert(!evaluate(exprs[i], tree, p, null, player, { $code: "abcdef23" }));
+        assert(!evaluate(exprs[i], tree, p, { changed: true }, admin, { $code: "abcdef23" }));
+    });
+    tree.tournamentsV2.abcdef23.meta.status = "finished";
+    paths.forEach((p, i) => assert(!evaluate(exprs[i], tree, p, null, admin, { $code: "abcdef23" })));
+    delete tree.tournamentsV2.abcdef23;
+    tree.posts = { tv2_abcdef23_room1_1: { tournament: { key: "abcdef23" } } };
+    assert(evaluate(rules.posts.$postId[".write"], tree, "posts/tv2_abcdef23_room1_1", null, admin, { $postId: "tv2_abcdef23_room1_1" }));
+    assert(!evaluate(rules.posts.$postId[".write"], tree, "posts/tv2_abcdef23_room1_1", null, player, { $postId: "tv2_abcdef23_room1_1" }));
+});

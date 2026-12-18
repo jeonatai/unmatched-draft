@@ -10,6 +10,13 @@ const CHANGELOG = {
     title: 'Novidades da atualização',
     versions: [
         {
+            version: 'V0.9.9.7',
+            rev: 1,
+            items: [
+                { icon: '🗑', text: 'Ao Vivo permite destruir um torneio aberto com acesso de administrador, mantendo no feed os resultados publicados.' }
+            ]
+        },
+        {
             version: 'V0.9.9.6',
             rev: 1,
             items: [

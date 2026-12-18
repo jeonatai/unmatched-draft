@@ -357,6 +357,23 @@
             (next === "reopen" && b.meta.status === "cancelled"), "Alteração de estado inválida.");
         await update("admin", bumpMeta(b, { status: next === "reopen" ? (b.meta.startedAt ? "running" : "setup") : "cancelled" }).changes);
     }
+    async function destroy(raw, email, password) {
+        const code = cleanCode(raw);
+        await checkRules();
+        Core.assert(String(email || "").trim() && password, "Informe o e-mail e a senha do administrador.");
+        const a = auth("probe");
+        await a.setPersistence(firebase.auth.Auth.Persistence.NONE);
+        try {
+            const user = (await a.signInWithEmailAndPassword(String(email).trim(), password)).user;
+            const database = db("probe");
+            const allowed = (await database.ref("tournamentAdminsV2/" + user.uid).get()).val();
+            Core.assert(allowed === true, "Esta conta não está autorizada a administrar torneios.");
+            const meta = (await database.ref(path(code) + "/meta").get()).val();
+            Core.assert(meta && ["setup", "running"].includes(meta.status), "O torneio não está mais aberto.");
+            await database.ref().update({ [path(code)]: null, ["tournamentIndexV2/" + code]: null,
+                ["tournamentLiveV2/" + code]: null });
+        } finally { await a.signOut().catch(() => {}); }
+    }
     async function resetPassword(raw, pid) {
         const b = await bundle(raw), p = b.meta.players[pid];
         Core.assert(p, "Jogador não encontrado.");
@@ -496,7 +513,7 @@
         return v;
     }
     root.TournamentFirebase = { cleanCode, checkRules, adminLogin, adminUser, playerLogin, playerIdentity, create, read,
-        bundle, summary, pair, start, startRound, setExecution, finish, status, resetPassword, rename, republish, correctPairs, correctResult,
+        bundle, summary, pair, start, startRound, setExecution, finish, status, destroy, resetPassword, rename, republish, correctPairs, correctResult,
         syncLive: async raw => { const b = await bundle(raw); await update("admin", { ["tournamentLiveV2/" + b.code]: liveSnapshot(b.meta, b.schedule, b.matches || {}) }); },
         openPlayer, playerAction, draw: async (raw, pid, round) => ref("player", cleanCode(raw), "drawn/" + round + "/" + pid).set(true),
         adminLogout: () => auth("admin").signOut(), playerLogout: () => auth("player").signOut(),
