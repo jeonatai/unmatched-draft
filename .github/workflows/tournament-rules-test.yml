@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -37,4 +37,4 @@ jobs:
         run: node --test tournament-core.test.cjs tournament-rules.test.cjs changelog.test.js
       - name: Test rules and tournament service in Firebase emulators
         timeout-minutes: 4
-        run: npx firebase emulators:exec --config firebase.tournament.test.json --only database,auth --project demo-tournament "timeout 140s node --test --test-concurrency=1 tournament-firebase.integration.test.cjs tournament-service.integration.test.cjs"
+        run: npx firebase emulators:exec --config firebase.tournament.test.json --only database,auth --project demo-tournament "timeout 140s node --test --test-force-exit --test-concurrency=1 tournament-firebase.integration.test.cjs tournament-service.integration.test.cjs"

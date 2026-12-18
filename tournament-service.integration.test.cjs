@@ -33,16 +33,16 @@ before(async () => {
     await apps[0].auth().signOut();
 });
 after(async () => {
-    if (env) await env.cleanup();
-    await Promise.all(apps.map(app => app.delete()));
+    await Promise.race([
+        Promise.allSettled([...(env ? [env.cleanup()] : []), ...apps.map(app => app.delete())]),
+        new Promise(resolve => setTimeout(resolve, 2000))
+    ]);
 });
 test("cria, sorteia, joga, publica e corrige um 1v1 com duas contas", async () => {
-    console.log("Entrando como administrador");
     await F.adminLogin("admin@example.org", "Senha-segura-123");
     const heroes = Array.from({ length: 12 }, (_, i) => "Herói " + i);
     const code = await F.create({ title: "Copa", date: Date.now(), names: ["Ana", "Bia"], mode: "single",
         poolSize: 4, ban: false, elimination: "single", heroMode: "round", excluded: [] }, heroes);
-    console.log("Torneio criado");
     async function login(pid, draw = false) {
         await F.playerLogout();
         await F.playerLogin(code, pid, "Senha-" + pid + "-123");
@@ -50,20 +50,18 @@ test("cria, sorteia, joga, publica e corrige um 1v1 com duas contas", async () =
     }
     await login("p0", true); await login("p1", true);
     await F.pair(code, [["p0", "p1"]]); await F.start(code);
-    console.log("Participantes cadastrados e rodada iniciada");
     await login("p0");
     let v = await F.openPlayer(code, "p0", true);
     assert.equal(v.state.phase, "ready");
-    v = await F.playerAction(code, "p0", "begin");
+    v = await F.playerAction(code, "p0", "begin"); assert.equal(v.warning, "");
     assert.equal(v.action.kind, "choose");
-    await F.playerAction(code, "p0", "choose", v.action.heroes[0]);
+    assert.equal((await F.playerAction(code, "p0", "choose", v.action.heroes[0])).warning, "");
     await login("p1");
     v = await F.openPlayer(code, "p1");
-    await F.playerAction(code, "p1", "choose", v.action.heroes[0]);
+    assert.equal((await F.playerAction(code, "p1", "choose", v.action.heroes[0])).warning, "");
     v = await F.openPlayer(code, "p1");
     assert.equal(v.state.phase, "playing");
     v = await F.playerAction(code, "p1", "report", "p0");
-    console.log("Resultado informado");
     assert.equal(v.state.winner, "p0"); assert.equal(v.warning, "");
     const b = await F.bundle(code), room = b.schedule[1].m0.room, postId = "tv2_" + code + "_" + room + "_1";
     const post = (await apps[0].database().ref("posts/" + postId).once("value")).val();

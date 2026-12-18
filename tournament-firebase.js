@@ -88,6 +88,8 @@
             }
         }
         const uid = credential.user.uid;
+        if (existing === uid) return { code, pid, uid };
+        if (existing) { await a.signOut(); throw Error("Este nome já está associado a outra conta."); }
         try {
             await update("player", {
                 [path(code) + "/members/" + pid]: uid,
