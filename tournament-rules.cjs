@@ -161,7 +161,7 @@ function build() {
             assignments: { "$pid": { ".read": member("$pid") } },
             matches: { "$room": {
                 spec: { ".read": side },
-                begun: { ".read": side, ".write": timeWrite(and(side, running, bothDrawn)) },
+                begun: { ".read": side, ".write": timeWrite(and(side, running, bothDrawn, val(at(meta, "elimination")) + " !== " + lit("swiss"))) },
                 draft: { ".read": side,
                     saves: { "$pid": { ".write": immutable(and(ownSide, running, begun, ban, "newData.isString()", poolHas("$pid", "newData.val()"))) } },
                     bans: { "$pid": { ".write": immutable(and(ownSide, running, begun, ban, bothAt(saves), "newData.isString()",

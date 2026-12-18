@@ -82,3 +82,13 @@ test("um post corresponde ao combate e rejeita vencedor ou duração alterados",
     post.durationMs = 100; post.participants[0].won = false;
     assert(!evaluate(expr, tree, path, post, player, { $postId: "tv2_abcdef23_room1_1" }));
 });
+
+test("no suíço somente o administrador inicia a rodada", () => {
+    const tree = fixture(), player = { uid: "u0", token: { email: "p0.1.abcdef23@tournament.unmatched.example" } };
+    tree.tournamentsV2.abcdef23.meta.elimination = "swiss";
+    delete tree.tournamentsV2.abcdef23.matches.room1.begun;
+    const expr = rules.tournamentsV2.$code.matches.$room.begun[".write"];
+    assert(!evaluate(expr, tree, "tournamentsV2/abcdef23/matches/room1/begun", 200, player, v));
+    tree.tournamentsV2.abcdef23.meta.elimination = "single";
+    assert(evaluate(expr, tree, "tournamentsV2/abcdef23/matches/room1/begun", 200, player, v));
+});

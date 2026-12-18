@@ -10,6 +10,15 @@ const CHANGELOG = {
     title: 'Novidades da atualização',
     versions: [
         {
+            version: 'V0.9.9.4',
+            rev: 1,
+            items: [
+                { icon: '🏆', text: 'O suíço classifica os quatro melhores para as semifinais e a final. O administrador decide empates na última vaga e define os confrontos.' },
+                { icon: '📊', text: 'Classificação por pontos e confrontos simultâneos no painel do torneio e em Ao Vivo.' },
+                { icon: '🧪', text: 'O simulador permite definir os pares, revelar e escolher personagens e registrar cada vitória.' }
+            ]
+        },
+        {
             version: 'V0.9.9.3',
             rev: 1,
             items: [

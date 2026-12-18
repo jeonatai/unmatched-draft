@@ -34,7 +34,7 @@ jobs:
       - name: Install test tools
         run: npm install --no-save firebase-tools@13.35.1 firebase@10.14.1 @firebase/rules-unit-testing@3.0.3
       - name: Test tournament logic and rule generation
-        run: node --test tournament-core.test.cjs tournament-rules.test.cjs changelog.test.js
+        run: node --test tournament-core.test.cjs tournament-swiss.test.cjs tournament-ui.test.cjs tournament-rules.test.cjs changelog.test.js
       - name: Test rules and tournament service in Firebase emulators
         timeout-minutes: 4
         run: npx firebase emulators:exec --config firebase.tournament.test.json --only database,auth --project demo-tournament "timeout 140s node --test --test-force-exit --test-concurrency=1 tournament-firebase.integration.test.cjs tournament-service.integration.test.cjs"

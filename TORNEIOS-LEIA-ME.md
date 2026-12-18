@@ -28,7 +28,9 @@ O administrador define os confrontos manualmente, inicia o torneio e acompanha o
 
 O sorteio é preparado com aleatoriedade do navegador e salvo no banco em áreas privadas de cada participante. Cada jogador revela seus próprios personagens uma vez. Os personagens não se repetem na rodada. É preciso haver personagens suficientes para todos os participantes e o tamanho escolhido. Com personagens fixos, o sorteio inicial permanece até o fim.
 
-Na dupla eliminação, o administrador organiza as rodadas com base nas derrotas. No suíço, a folga vale um ponto, não conta como derrota e os confrontos não se repetem. As rodadas são montadas pelo administrador. Empates na pontuação permanecem empatados.
+Na dupla eliminação, o administrador organiza as rodadas com base nas derrotas. No suíço, cada vitória e cada folga valem um ponto. A folga não conta como derrota e os confrontos da fase suíça não se repetem. O padrão é seis rodadas quando há participantes suficientes. Com quatro ou mais jogadores, os quatro melhores avançam às semifinais e os vencedores disputam a final. O administrador decide empates na última vaga e define manualmente os pares. Use Iniciar todos os confrontos depois que os participantes sortearem. O painel Ao Vivo mostra as lutas da rodada e a classificação. O botão Sincronizar painel ao vivo reconstrói o histórico de torneios anteriores.
+
+No simulador, defina os pares, revele os personagens, inicie os confrontos juntos e registre os vencedores. As escolhas e resultados de NPCs ficam apenas no navegador.
 
 O painel permite corrigir confrontos e resultados. Alterar um confronto reinicia aquele confronto e remove rodadas posteriores. Alterar um vencedor pode invalidar combates e rodadas posteriores. Confira o aviso antes de confirmar. Cada combate concluído gera um registro 1v1 no feed. Use Reenviar resultados ao feed se uma publicação ficar pendente.
 

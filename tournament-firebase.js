@@ -266,24 +266,36 @@
         const meta = { ...b.meta, ...patch, revision: (b.meta.revision || 0) + 1 };
         return { meta, changes: { [path(b.code) + "/meta"]: meta, ["tournamentIndexV2/" + b.code]: summary(b.code, meta) } };
     }
+    function liveSnapshot(meta, schedule, matches) {
+        const live = {};
+        for (const [round, pairs] of Object.entries(schedule || {})) for (const [key, p] of Object.entries(pairs)) {
+            const id = p.liveId || "r" + round + key;
+            if (!p.b) { live[id] = { a: p.a, round: Number(round), state: "bye", fightNo: 0, scoreA: 0, scoreB: 0 }; continue; }
+            const m = matches[p.room]; if (!m) continue;
+            const st = Core.matchState(m.spec, m), picks = st.phase === "playing" ? (m.sealed?.[st.fightNo] || {}) : {};
+            live[id] = { a: p.a, b: p.b, round: Number(round), state: st.phase, fightNo: st.fightNo,
+                scoreA: st.score[p.a], scoreB: st.score[p.b], history: publicHistory(m.spec, st),
+                startedAt: st.phase === "playing" ? st.startedAt : null, heroA: picks[p.a] || null, heroB: picks[p.b] || null };
+        }
+        return live;
+    }
     function scheduleRound(b, meta, round, pairs) {
-        const code = b.code, base = path(code), schedule = {}, changes = {}, live = {}, links = {}, assignments = {};
+        const code = b.code, base = path(code), schedule = {}, changes = {}, records = { ...(b.matches || {}) }, links = {}, assignments = {};
         const poolRound = meta.heroMode === "fixed" ? "1" : String(round);
         pairs.forEach(([a, opponent], i) => {
             const bId = opponent || null, key = "m" + i;
-            if (!bId) { schedule[key] = { a }; return; }
+            if (!bId) { schedule[key] = { a, liveId }; return; }
             const room = Core.code(Core.randomInt, 10), liveId = "r" + round + "m" + i;
             const spec = { a, b: bId, round, poolRound, mode: meta.mode, ban: meta.ban, liveId };
             schedule[key] = { a, b: bId, room, liveId };
-            changes[base + "/matches/" + room] = { spec };
+            changes[base + "/matches/" + room] = records[room] = { spec };
             links[liveId] = room;
             assignments[a] = { room, round }; assignments[bId] = { room, round };
-            live[liveId] = { a, b: bId, round, state: "ready", fightNo: 1, scoreA: 0, scoreB: 0 };
         });
         changes[base + "/schedule"] = { ...(b.schedule || {}), [round]: schedule };
         changes[base + "/assignments"] = assignments;
         changes[base + "/liveLinks"] = links;
-        changes["tournamentLiveV2/" + code] = live;
+        changes["tournamentLiveV2/" + code] = liveSnapshot(meta, { ...(b.schedule || {}), [round]: schedule }, records);
         if (meta.heroMode === "round" && round > 1 && !b.pools?.[round]) {
             changes[base + "/pools/" + round] = Core.deal(meta, pairs.flat().filter(Boolean));
         }
@@ -296,7 +308,7 @@
         Core.assert(b.meta.round === 0 || b.meta.status !== "setup", "Corrija os confrontos existentes para alterá-los.");
         Core.validatePairs(b.meta, b.meta.status === "setup" ? null : analysis, pairs);
         const round = b.meta.status === "setup" ? 1 : b.meta.round + 1;
-        const { meta, changes } = bumpMeta(b, { round });
+        const { meta, changes } = bumpMeta(b, { round, ...(Core.hasPlayoffs(b.meta) ? { swissPlayoffs: true } : {}) });
         Object.assign(changes, scheduleRound(b, meta, round, pairs));
         await update("admin", changes);
     }
@@ -305,6 +317,23 @@
         Core.assert(b.meta.status === "setup" && b.meta.round === 1 && b.schedule?.[1], "Defina a primeira rodada.");
         Core.assert(Object.keys(b.meta.players).every(p => b.members?.[p] && b.drawn?.[1]?.[p]), "Todos precisam entrar e sortear.");
         await update("admin", bumpMeta(b, { status: "running", startedAt: Date.now() }).changes);
+    }
+    async function startRound(raw) {
+        const b = await bundle(raw);
+        Core.assert(b.meta.status === "running" && b.meta.elimination === "swiss", "Rodada indisponível.");
+        const pairs = Object.values(b.schedule?.[b.meta.round] || {}).filter(p => p.room), changes = {};
+        Core.assert(pairs.length, "Defina os confrontos primeiro.");
+        for (const p of pairs) {
+            const m = b.matches[p.room], r = m.spec.poolRound;
+            Core.assert(b.drawn?.[r]?.[p.a] && b.drawn?.[r]?.[p.b], "Aguarde todos os jogadores sortearem.");
+            if (m.begun) continue;
+            changes[path(b.code) + "/matches/" + p.room + "/begun"] = TIMESTAMP();
+            const st = Core.matchState(m.spec, { ...m, begun: true });
+            changes["tournamentLiveV2/" + b.code + "/" + p.liveId] = { a: p.a, b: p.b, round: b.meta.round,
+                state: st.phase, fightNo: st.fightNo, scoreA: st.score[p.a], scoreB: st.score[p.b] };
+        }
+        Core.assert(Object.keys(changes).length, "Os confrontos já foram iniciados.");
+        await update("admin", changes);
     }
     async function finish(raw) {
         const b = await bundle(raw), a = Core.analyze(b.meta, b.schedule, snapshotMatches(b));
@@ -393,10 +422,18 @@
                 scoreA: st.score[a], scoreB: st.score[other], startedAt: st.startedAt || null,
                 heroA: picks[a] || null, heroB: picks[other] || null };
         });
+        if (meta.heroMode === "round" && round > 1) {
+            const ids = pairs.flat().filter(Boolean), oldPool = t.pools[round] || {};
+            const kept = Object.fromEntries(ids.filter(id => oldPool[id]).map(id => [id, oldPool[id]]));
+            const used = new Set(Object.values(kept).flat()), missing = ids.filter(id => !kept[id]);
+            if (missing.length) Object.assign(kept, Core.deal({ ...meta, eligible: meta.eligible.filter(h => !used.has(h)) }, missing));
+            t.pools[round] = kept;
+            if (t.drawn[round]) t.drawn[round] = Object.fromEntries(Object.entries(t.drawn[round]).filter(([id]) => ids.includes(id)));
+        }
         t.schedule[round] = nextPairs;
         for (const k of ["schedule", "matches", "pools", "drawn"]) changes[path(b.code) + "/" + k] = t[k];
         changes[path(b.code) + "/assignments"] = assignments; changes[path(b.code) + "/liveLinks"] = links;
-        changes["tournamentLiveV2/" + b.code] = live;
+        changes["tournamentLiveV2/" + b.code] = liveSnapshot(meta, t.schedule, t.matches);
         await update("admin", changes);
     }
     async function correctResult(raw, room, number, winner, durationMs) {
@@ -430,8 +467,9 @@
                     scoreA: st.score[p.a], scoreB: st.score[p.b] };
             }
             changes[path(b.code) + "/assignments"] = assignments; changes[path(b.code) + "/liveLinks"] = links;
-            changes["tournamentLiveV2/" + b.code] = live;
-        } else changes = { [path(b.code) + "/matches/" + room + "/results/" + number]: updated.results[number] };
+            changes["tournamentLiveV2/" + b.code] = liveSnapshot(c.meta, t.schedule, t.matches);
+        } else changes = { [path(b.code) + "/matches/" + room + "/results/" + number]: updated.results[number],
+            ["tournamentLiveV2/" + b.code]: liveSnapshot(b.meta, b.schedule, { ...b.matches, [room]: updated }) };
         await update("admin", changes);
         await publish("admin", b.code, b.meta, room, updated, number);
         if (round === b.meta.round) await publishLive("admin", b.code, updated.spec, updated);
@@ -447,9 +485,11 @@
         return v;
     }
     root.TournamentFirebase = { cleanCode, checkRules, adminLogin, adminUser, playerLogin, playerIdentity, create, read,
-        bundle, summary, pair, start, finish, status, resetPassword, rename, republish, correctPairs, correctResult,
+        bundle, summary, pair, start, startRound, finish, status, resetPassword, rename, republish, correctPairs, correctResult,
+        syncLive: async raw => { const b = await bundle(raw); await update("admin", { ["tournamentLiveV2/" + b.code]: liveSnapshot(b.meta, b.schedule, b.matches || {}) }); },
         openPlayer, playerAction, draw: async (raw, pid, round) => ref("player", cleanCode(raw), "drawn/" + round + "/" + pid).set(true),
         adminLogout: () => auth("admin").signOut(), playerLogout: () => auth("player").signOut(),
+        liveMatches: async raw => (await db("player").ref("tournamentLiveV2/" + cleanCode(raw)).get()).val() || {},
         list: async () => { await checkRules(); return (await db("player").ref("tournamentIndexV2").get()).val() || {}; },
         live: async raw => { const code = cleanCode(raw); return { meta: await read("player", code, "meta"),
             matches: (await db("player").ref("tournamentLiveV2/" + code).get()).val() || {},
