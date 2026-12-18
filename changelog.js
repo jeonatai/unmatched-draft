@@ -10,6 +10,13 @@ const CHANGELOG = {
     title: 'Novidades da atualização',
     versions: [
         {
+            version: 'V0.9.9.1',
+            rev: 1,
+            items: [
+                { icon: '🛠️', text: 'Correção das estatísticas: cada combate da Melhor de 3 conta como um 1v1 no ranking, nos perfis e nos confrontos diretos. O histórico é recalculado a partir do feed.' }
+            ]
+        },
+        {
             version: 'V0.9.9',
             rev: 13, // aumente este número para a janela aparecer de novo para quem já viu esta versão
             items: [
