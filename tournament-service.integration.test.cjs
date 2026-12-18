@@ -121,8 +121,9 @@ test("destruição exige a conta criadora e preserva os posts existentes", async
     await apps[2].auth().signOut();
     await assert.rejects(F.destroy(code, "admin@example.org", "senha-incorreta"));
     await env.withSecurityRulesDisabled(async ctx => {
-        await ctx.database().ref("tournamentAdminsV2/" + user.uid).set(true);
-        await ctx.database().ref("posts/tv2_" + code + "_room_1").set({ tournament: { key: code }, text: "resultado" });
+        const root = ctx.database().ref();
+        await root.update({ ["tournamentAdminsV2/" + user.uid]: true,
+            ["posts/tv2_" + code + "_room_1"]: { tournament: { key: code }, text: "resultado" } });
     });
     await assert.rejects(F.destroy(code, "outro@example.org", "Senha-outro-123"));
     assert((await F.meta(code)));
