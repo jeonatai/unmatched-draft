@@ -1,0 +1,13 @@
+{
+  "database": {
+    "rules": "firebase-tournament-rules.fragment.json"
+  },
+  "emulators": {
+    "database": {
+      "port": 9000
+    },
+    "ui": {
+      "enabled": false
+    }
+  }
+}
