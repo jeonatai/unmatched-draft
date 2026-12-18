@@ -86,22 +86,25 @@ test("cria, sorteia, joga, publica e corrige um 1v1 com duas contas", async () =
 test("suíço inicia todos pelo administrador e mantém os resultados públicos", async () => {
     await F.adminLogin("admin@example.org", "Senha-segura-123");
     const heroes = Array.from({ length: 24 }, (_, i) => "Herói " + i);
-    const code = await F.create({ title: "Suíço", date: Date.now(), names: ["Ana","Bia","Caio","Dani"],
+    const code = await F.create({ title: "Suíço", date: Date.now(), names: ["Ana","Bia","Caio","Dani","Eva"],
         mode: "single", poolSize: 2, ban: false, elimination: "swiss", swissRounds: 3, heroMode: "round", excluded: [] }, heroes);
-    for (const pid of ["p0","p1","p2","p3"]) {
+    for (const pid of ["p0","p1","p2","p3","p4"]) {
         await F.playerLogout();
         await F.playerLogin(code, pid, "Senha-" + pid + "-123");
         await F.draw(code, pid, 1);
     }
-    await F.pair(code, [["p0","p2"],["p1","p3"]]); await F.start(code);
+    await F.pair(code, [["p0","p2"],["p1","p3"],["p4",null]]); await F.start(code);
     await F.playerLogout(); await F.playerLogin(code, "p0", "Senha-p0-123");
     await assert.rejects(F.playerAction(code, "p0", "begin"));
     await F.startRound(code);
     const b = await F.bundle(code);
     for (const p of Object.values(b.schedule[1])) {
+        if (!p.room) continue;
         assert(b.matches[p.room].begun);
         assert.notEqual((await F.liveMatches(code))[p.liveId].state, "ready");
     }
     await F.syncLive(code);
-    assert.equal(Object.keys(await F.liveMatches(code)).length, 2);
+    const live = await F.liveMatches(code);
+    assert.equal(Object.keys(live).length, 3);
+    assert.equal(live.r1m2.state, "bye");
 });

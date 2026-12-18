@@ -284,7 +284,7 @@
         const poolRound = meta.heroMode === "fixed" ? "1" : String(round);
         pairs.forEach(([a, opponent], i) => {
             const bId = opponent || null, key = "m" + i;
-            if (!bId) { schedule[key] = { a, liveId }; return; }
+            if (!bId) { schedule[key] = { a }; return; }
             const room = Core.code(Core.randomInt, 10), liveId = "r" + round + "m" + i;
             const spec = { a, b: bId, round, poolRound, mode: meta.mode, ban: meta.ban, liveId };
             schedule[key] = { a, b: bId, room, liveId };
