@@ -22,10 +22,8 @@ const CHANGELOG = {
             version: 'V0.9.9.3',
             rev: 1,
             items: [
-                { icon: '🏆', text: 'Torneios no Firebase com acesso individual por senha, confrontos administrados e acompanhamento ao vivo.' },
-                { icon: '🎲', text: 'Novos formatos 1v1 com quatro personagens, banimento opcional e sorteio fixo ou por rodada.' },
-                { icon: '🧪', text: 'Simulação local com NPCs para testar os formatos sem enviar convites.' },
-                { icon: '🔐', text: 'A criação exige conta de administrador autorizada no Firebase. Consulte a configuração inicial em TORNEIOS-LEIA-ME.md.' }
+                { icon: '🎲', text: 'Novos formatos 1v1 com quatro personagens, banimento opcional e sorteio fixo ou por rodada na aba torneio.' },
+                { icon: '🧪', text: 'Simulação local com NPCs para testar os formatos sem enviar convites.' }
             ]
         },
         {
