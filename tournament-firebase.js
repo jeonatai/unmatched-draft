@@ -277,20 +277,22 @@
             const m = matches[p.room]; if (!m) continue;
             const st = Core.matchState(m.spec, m), picks = st.phase === "playing" ? (m.sealed?.[st.fightNo] || {}) : {};
             live[id] = { a: p.a, b: p.b, round: Number(round), state: st.phase, fightNo: st.fightNo,
+                ...(p.placement ? { placement: p.placement } : {}),
                 scoreA: st.score[p.a], scoreB: st.score[p.b], history: publicHistory(m.spec, st),
                 startedAt: st.phase === "playing" ? st.startedAt : null, heroA: picks[p.a] || null, heroB: picks[p.b] || null };
         }
         return live;
     }
-    function scheduleRound(b, meta, round, pairs) {
+    function scheduleRound(b, meta, round, pairs, analysis) {
         const code = b.code, base = path(code), schedule = {}, changes = {}, records = { ...(b.matches || {}) }, links = {}, assignments = {};
         const poolRound = Core.roundPool(meta, round), format = Core.formatFor(meta, Number(meta.semifinalRound) === round);
         pairs.forEach(([a, opponent], i) => {
             const bId = opponent || null, key = "m" + i;
             if (!bId) { schedule[key] = { a }; return; }
             const room = Core.code(Core.randomInt, 10), liveId = "r" + round + "m" + i;
-            const spec = { a, b: bId, round, poolRound, mode: format.mode, ban: format.ban, liveId };
-            schedule[key] = { a, b: bId, room, liveId };
+            const placement = analysis?.nextStage === "final" ? Core.pairPlacement(analysis.podium, a, bId) : "";
+            const spec = { a, b: bId, round, poolRound, mode: format.mode, ban: format.ban, liveId, ...(placement ? { placement } : {}) };
+            schedule[key] = { a, b: bId, room, liveId, ...(placement ? { placement } : {}) };
             changes[base + "/matches/" + room] = records[room] = { spec };
             links[liveId] = room;
             assignments[a] = { room, round, poolRound }; assignments[bId] = { room, round, poolRound };
@@ -314,8 +316,11 @@
         Core.validatePairs(b.meta, b.meta.status === "setup" ? null : analysis, pairs);
         const round = b.meta.status === "setup" ? 1 : b.meta.round + 1;
         const semi = Core.isSemifinal(b.meta, b.meta.status === "setup" ? null : analysis, pairs, markedSemifinal);
-        const { meta, changes } = bumpMeta(b, { round, ...(semi ? { semifinalRound: round } : {}), ...(Core.hasPlayoffs(b.meta) ? { swissPlayoffs: true } : {}) });
-        Object.assign(changes, scheduleRound(b, meta, round, pairs));
+        const podium = semi && pairs.length === 2 && pairs.every(p => p[1]);
+        const { meta, changes } = bumpMeta(b, { round, ...(semi ? { semifinalRound: round, podiumRound: podium ? round + 1 : null } : {}),
+            ...(analysis.podium && analysis.nextStage === "final" ? { semifinalRound: analysis.podium.round, podiumRound: round } : {}),
+            ...(Core.hasPlayoffs(b.meta) ? { swissPlayoffs: true } : {}) });
+        Object.assign(changes, scheduleRound(b, meta, round, pairs, analysis));
         await update("admin", changes);
     }
     async function start(raw) {
@@ -341,7 +346,7 @@
             const key = Object.keys(b.schedule?.[b.meta.round] || {}).find(k => b.schedule[b.meta.round][k].room === p.room);
             const liveId = p.liveId || "r" + b.meta.round + key;
             changes["tournamentLiveV2/" + b.code + "/" + liveId] = { a: p.a, b: p.b, round: b.meta.round,
-                state: st.phase, fightNo: st.fightNo, scoreA: st.score[p.a], scoreB: st.score[p.b] };
+                ...(p.placement ? { placement: p.placement } : {}), state: st.phase, fightNo: st.fightNo, scoreA: st.score[p.a], scoreB: st.score[p.b] };
         }
         Core.assert(Object.keys(changes).length, "Os confrontos já foram iniciados.");
         await update("admin", changes);
@@ -369,7 +374,7 @@
         Core.assert(["setup", "running"].includes(b.meta.status) && Core.semifinalFormats.includes(value), "Formato inválido.");
         const pairs = Object.values(b.schedule?.[round] || {}).filter(p => p.room);
         Core.assert(!pairs.some(p => b.matches?.[p.room]?.begun), "A semifinal já começou. O formato não pode ser alterado.");
-        Core.assert(Core.tournamentCapacity(b.meta.eligible.length, Object.keys(b.meta.players).length, b.meta.poolSize, 0, value).valid,
+        Core.assert(Core.tournamentCapacity(b.meta.eligible.length, Object.keys(b.meta.players).length, b.meta.poolSize, 0, value, b.meta.playoffHeroMode || "inherit").valid,
             "Não há personagens suficientes para esse formato.");
         const { meta, changes } = bumpMeta(b, { semifinalFormat: value, ...(round ? { semifinalRound: round } : {}) });
         if (round && pairs.length) {
@@ -388,10 +393,37 @@
         }
         await update("admin", changes);
     }
+    async function setPlayoffHeroMode(raw, value) {
+        const b = await bundle(raw), round = findSemifinal(b);
+        Core.assert(["setup", "running"].includes(b.meta.status) && Core.playoffHeroModes.includes(value), "Sorteio inválido.");
+        Core.assert(!b.meta.podiumRound || !b.schedule?.[b.meta.podiumRound], "A final e o 3º lugar já foram definidos.");
+        Core.assert(!round || !b.schedule?.[round + 1], "A final já foi definida.");
+        Core.assert(Core.tournamentCapacity(b.meta.eligible.length, Object.keys(b.meta.players).length, b.meta.poolSize, 0,
+            b.meta.semifinalFormat || "inherit", value).valid, "Não há personagens suficientes para esse sorteio.");
+        const patch = { playoffHeroMode: value }, next = { ...b.meta, ...patch };
+        const oldSize = Core.formatFor(b.meta, true).poolSize, newSize = Core.formatFor(next, true).poolSize;
+        if (round && oldSize !== newSize) {
+            const pairs = Object.values(b.schedule?.[round] || {}).filter(p => p.room);
+            Core.assert(!pairs.some(p => b.matches?.[p.room]?.begun), "A semifinal já começou com outra quantidade de personagens.");
+            const { meta, changes } = bumpMeta(b, { ...patch, semifinalRound: round });
+            const prepared = Core.preparePool(meta, round, pairs.flatMap(p => [p.a, p.b]), b.pools, b.drawn);
+            const pools = { ...(b.pools || {}), [prepared.key]: prepared.pool };
+            const drawn = { ...(b.drawn || {}), [prepared.key]: prepared.flags };
+            const matches = { ...(b.matches || {}) }, assignments = { ...(b.assignments || {}) };
+            for (const p of pairs) {
+                const m = matches[p.room];
+                matches[p.room] = { ...m, spec: { ...m.spec, poolRound: prepared.key } };
+                for (const id of [p.a, p.b]) assignments[id] = { room: p.room, round, poolRound: prepared.key };
+            }
+            for (const [key, obj] of Object.entries({ pools, drawn, matches, assignments })) changes[path(b.code) + "/" + key] = obj;
+            changes["tournamentLiveV2/" + b.code] = liveSnapshot(meta, b.schedule, matches);
+            await update("admin", changes);
+        } else await update("admin", bumpMeta(b, patch).changes);
+    }
     async function finish(raw) {
         const b = await bundle(raw), a = Core.analyze(b.meta, b.schedule, snapshotMatches(b));
         Core.assert(a.finished, "O torneio ainda tem confrontos pendentes.");
-        await update("admin", bumpMeta(b, { status: "finished", champions: a.champions }).changes);
+        await update("admin", bumpMeta(b, { status: "finished", champions: a.champions, ...(a.placements ? { placements: a.placements } : {}) }).changes);
     }
     async function status(raw, next) {
         const b = await bundle(raw);
@@ -472,8 +504,11 @@
         Core.assert(round === 1 || prior.complete, "A rodada anterior está incompleta.");
         Core.validatePairs(b.meta, round === 1 ? null : prior, pairs);
         const semi = Core.isSemifinal(b.meta, round === 1 ? null : prior, pairs, markedSemifinal);
-        const semiRound = semi ? round : (Number(b.meta.semifinalRound) < round ? b.meta.semifinalRound : null);
-        const nextMeta = { ...b.meta, semifinalRound: semiRound }, poolRound = Core.roundPool(nextMeta, round);
+        const semiRound = semi ? round : (prior.nextStage === "final" && prior.podium ? prior.podium.round :
+            (Number(b.meta.semifinalRound) < round ? b.meta.semifinalRound : null));
+        const podiumRound = semi ? (pairs.length === 2 && pairs.every(p => p[1]) ? round + 1 : null)
+            : prior.podium && prior.nextStage === "final" ? round : (Number(b.meta.podiumRound) <= round ? b.meta.podiumRound : null);
+        const nextMeta = { ...b.meta, semifinalRound: semiRound, podiumRound }, poolRound = Core.roundPool(nextMeta, round);
         const format = Core.formatFor(nextMeta, semi);
         const oldPairs = b.schedule[round] || {}, nextPairs = {}, assignments = {}, links = {}, live = {}, removed = [];
         for (const [key, old] of Object.entries(oldPairs)) {
@@ -484,18 +519,20 @@
                 spec?.ban !== format.ban || spec?.poolRound !== poolRound) removed.push([old.room, b.matches[old.room]]);
         }
         await removeResults(b, [...removed.filter(([, m]) => m), ...roomsFrom(b, round + 1)]);
-        const { meta, changes } = bumpMeta(b, { round, semifinalRound: semiRound, status: b.meta.startedAt ? "running" : "setup", champions: null });
+        const { meta, changes } = bumpMeta(b, { round, semifinalRound: semiRound, podiumRound, status: b.meta.startedAt ? "running" : "setup", champions: null, placements: null });
         pairs.forEach(([a, other], i) => {
             const key = "m" + i, old = oldPairs[key];
             if (!other) { nextPairs[key] = { a }; return; }
             const room = old?.room || Core.code(Core.randomInt, 10), liveId = "r" + round + "m" + i;
+            const placement = prior.nextStage === "final" ? Core.pairPlacement(prior.podium, a, other) : "";
             const oldSpec = b.matches?.[room]?.spec;
             const unchanged = old?.a === a && old?.b === other && oldSpec && oldSpec.mode === format.mode &&
                 oldSpec.ban === format.ban && oldSpec.poolRound === poolRound;
             const record = unchanged ? b.matches[room] : { spec: { a, b: other, round, poolRound,
-                mode: format.mode, ban: format.ban, liveId } };
+                mode: format.mode, ban: format.ban, liveId, ...(placement ? { placement } : {}) } };
+            if (unchanged && placement) record.spec = { ...record.spec, placement };
             t.matches[room] = record;
-            nextPairs[key] = { a, b: other, room, liveId };
+            nextPairs[key] = { a, b: other, room, liveId, ...(placement ? { placement } : {}) };
             assignments[a] = { room, round, poolRound }; assignments[other] = { room, round, poolRound }; links[liveId] = room;
             const st = Core.matchState(record.spec, record), picks = st.startedAt ? record.sealed?.[st.fightNo] || {} : {};
             live[liveId] = { a, b: other, round, state: st.phase, fightNo: st.fightNo, history: publicHistory(record.spec, st),
@@ -529,8 +566,8 @@
         if (changed) {
             const t = trimBundle(b, round + 1);
             t.matches[room] = updated;
-            const c = bumpMeta(b, { status: "running", round, champions: null,
-                ...(Number(b.meta.semifinalRound) > round ? { semifinalRound: null } : {}) });
+            const c = bumpMeta(b, { status: "running", round, champions: null, placements: null,
+                ...(Number(b.meta.semifinalRound) > round ? { semifinalRound: null, podiumRound: null } : {}) });
             changes = c.changes;
             for (const k of ["schedule", "matches", "pools", "drawn"]) changes[path(b.code) + "/" + k] = t[k];
             const assignments = {}, links = {}, live = {};
@@ -572,7 +609,7 @@
         await ref("player", code, "drawn/" + round + "/" + pid).set(true);
     }
     root.TournamentFirebase = { cleanCode, checkRules, adminLogin, adminUser, playerLogin, playerIdentity, create, read,
-        bundle, summary, pair, start, startRound, setExecution, setSemifinalFormat, finish, status, destroy, resetPassword, rename, republish, correctPairs, correctResult,
+        bundle, summary, pair, start, startRound, setExecution, setSemifinalFormat, setPlayoffHeroMode, finish, status, destroy, resetPassword, rename, republish, correctPairs, correctResult,
         syncLive: async raw => { const b = await bundle(raw); await update("admin", { ["tournamentLiveV2/" + b.code]: liveSnapshot(b.meta, b.schedule, b.matches || {}) }); },
         openPlayer, playerAction, draw,
         adminLogout: () => auth("admin").signOut(), playerLogout: () => auth("player").signOut(),

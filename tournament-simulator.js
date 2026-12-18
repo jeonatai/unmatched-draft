@@ -14,6 +14,7 @@
             revealed: {}, log: [], done: false };
     }
     function suggested(meta, analysis) {
+        if (analysis?.nextStage === "final" && analysis.podium) return [analysis.podium.finalists.slice(), analysis.podium.thirdPlacePlayers.slice()];
         let ids = analysis ? analysis.active.slice() : Object.keys(meta.players);
         if (analysis?.nextStage === "semifinal") ids = analysis.ranking.filter(r => analysis.candidates.includes(r.id)).slice(0, 4).map(r => r.id);
         else if (meta.elimination === "swiss" && analysis) ids.sort((a, b) => analysis.points[b] - analysis.points[a]);
@@ -45,16 +46,21 @@
         C.validatePairs(s.meta, a.current ? a : null, pairs);
         const round = a.current + 1, map = {};
         const semi = C.isSemifinal(s.meta, a.current ? a : null, pairs, markedSemifinal);
-        if (semi) s.meta.semifinalRound = round;
+        if (semi) {
+            s.meta.semifinalRound = round;
+            if (pairs.length === 2 && pairs.every(p => p[1])) s.meta.podiumRound = round + 1;
+        }
+        if (a.nextStage === "final" && a.podium) { s.meta.semifinalRound = a.podium.round; s.meta.podiumRound = round; }
         const prepared = C.preparePool(s.meta, round, pairs.flat().filter(Boolean), s.pools, s.revealed, random);
         s.pools[prepared.key] = prepared.pool; s.revealed[prepared.key] = prepared.flags;
         const format = C.formatFor(s.meta, semi);
         pairs.forEach(([p, q], i) => {
             if (!q) { map["m" + i] = { a: p }; return; }
             const room = "npc" + round + "m" + i;
-            map["m" + i] = { a: p, b: q, room };
+            const placement = a.nextStage === "final" ? C.pairPlacement(a.podium, p, q) : "";
+            map["m" + i] = { a: p, b: q, room, ...(placement ? { placement } : {}) };
             s.matches[room] = { spec: { a: p, b: q, round, poolRound: prepared.key,
-                mode: format.mode, ban: format.ban }, draft: {}, sealed: {}, started: {}, results: {} };
+                mode: format.mode, ban: format.ban, ...(placement ? { placement } : {}) }, draft: {}, sealed: {}, started: {}, results: {} };
         });
         s.schedule[round] = map; s.meta.round = round;
         return log(s, C.roundLabel(s.meta, round) + " preparada.");

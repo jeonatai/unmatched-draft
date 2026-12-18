@@ -59,6 +59,35 @@ test("suíço usa formato especial só nas semifinais e dupla permite marcação
         if (elimination === "double") assert.equal(s.meta.semifinalRound, 1);
     }
 });
+for (const elimination of ["single", "double", "swiss"]) for (const playoffHeroMode of ["round", "semifinal"]) {
+    for (const heroMode of ["fixed", "round"]) test("pódio · " + [elimination, playoffHeroMode, heroMode].join(" · "), () => {
+        const random = rng(), s = S.create(input({ poolSize: 2, elimination, swissRounds: 1, heroMode,
+            semifinalFormat: "single4ban", playoffHeroMode, roundExecution: "parallel" }), heroes);
+        const finish = () => {
+            S.revealAll(s); S.beginRound(s, 100); S.autoDraft(s, random);
+            for (const p of S.currentPairs(s).filter(p => p.room)) {
+                while (!C.matchState(s.matches[p.room].spec, s.matches[p.room]).winner) {
+                    S.report(s, p.room, p.a, 200); S.autoDraft(s, random);
+                }
+            }
+        };
+        if (elimination === "swiss") { S.prepare(s, [["p0","p1"],["p2","p3"]], random); finish(); }
+        S.prepare(s, [["p0","p1"],["p2","p3"]], random, elimination === "double");
+        const semiRound = s.meta.semifinalRound, semiKey = C.roundPool(s.meta, semiRound);
+        const semiPool = structuredClone(s.pools[semiKey]);
+        finish();
+        const a = S.analyze(s); assert.equal(a.nextStage, "final"); assert(!a.finished);
+        assert.throws(() => C.validatePairs(s.meta, a, [["p0","p1"],["p2","p3"]]));
+        S.prepare(s, S.suggested(s.meta, a), random);
+        const pairs = S.currentPairs(s), key = s.matches[pairs[0].room].spec.poolRound;
+        assert.deepEqual(pairs.map(p => p.placement), ["final", "third"]);
+        if (playoffHeroMode === "semifinal") { assert.equal(key, semiKey); assert.deepEqual(s.pools[key], semiPool); }
+        else { assert.match(key, /^pf/); assert.equal(new Set(Object.values(s.pools[key]).flat()).size, 16); }
+        finish();
+        const done = S.analyze(s); assert(done.finished); assert.equal(new Set(Object.values(done.placements)).size, 4);
+        assert.equal(done.placements.first, pairs[0].a); assert.equal(done.placements.third, pairs[1].a);
+    });
+}
 test("sorteio distribui sem repetição e respeita exclusões", () => {
     const m = C.create(input({ excluded: [heroes[0]] }), "admin", heroes);
     const pool = C.deal(m, Object.keys(m.players), rng()), all = Object.values(pool).flat();

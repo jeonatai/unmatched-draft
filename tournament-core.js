@@ -31,34 +31,44 @@
             valid: Number.isInteger(players) && players >= 2 && [2, 4].includes(poolSize) && total - excluded >= required };
     }
     const semifinalFormats = ["inherit", "bestof3ban", "single4ban", "single4"];
+    const playoffHeroModes = ["inherit", "round", "semifinal"];
     function formatFor(meta, semifinal = false) {
         const f = semifinal && meta.semifinalFormat;
         if (f === "bestof3ban") return { mode: "bestof3", poolSize: 4, ban: true };
         if (f === "single4ban") return { mode: "single", poolSize: 4, ban: true };
         if (f === "single4") return { mode: "single", poolSize: 4, ban: false };
-        return { mode: meta.mode, poolSize: meta.poolSize, ban: !!meta.ban };
+        return { mode: meta.mode, poolSize: semifinal && meta.playoffHeroMode && meta.playoffHeroMode !== "inherit" ? 4 : meta.poolSize, ban: !!meta.ban };
     }
-    function tournamentCapacity(total, players, poolSize, excluded = 0, semifinalFormat = "inherit") {
+    function tournamentCapacity(total, players, poolSize, excluded = 0, semifinalFormat = "inherit", playoffHeroMode = "inherit") {
         const c = heroCapacity(total, players, poolSize, excluded);
-        const required = Math.max(c.required, players >= 3 && semifinalFormat !== "inherit" ? Math.min(4, players) * 4 : 0);
+        const four = semifinalFormat !== "inherit" || playoffHeroMode !== "inherit";
+        const required = Math.max(c.required, players >= 3 && four ? Math.min(4, players) * 4 : 0);
         return { required, available: c.available, maxExcluded: Math.max(0, total - required),
-            valid: c.valid && c.available >= required && semifinalFormats.includes(semifinalFormat) };
+            valid: c.valid && c.available >= required && semifinalFormats.includes(semifinalFormat) && playoffHeroModes.includes(playoffHeroMode) };
     }
     function isSemifinal(meta, analysis, pairs, marked = false) {
+        if (analysis?.nextStage === "final") return false;
         if (meta.elimination === "swiss") return analysis?.nextStage === "semifinal";
         const count = analysis ? analysis.active.length : Object.keys(meta.players).length;
         const possible = [3, 4].includes(count) && pairs.length === 2;
         return possible && (meta.elimination === "single" || marked);
     }
     function roundPool(meta, round, semifinal = Number(meta.semifinalRound) === Number(round)) {
+        if (!semifinal && Number(meta.podiumRound) === Number(round)) {
+            if (meta.playoffHeroMode === "semifinal") return roundPool(meta, meta.semifinalRound, true);
+            if (meta.playoffHeroMode === "round") return "pf" + round;
+        }
         const f = formatFor(meta, semifinal);
         if (semifinal && f.poolSize > meta.poolSize) return "sf" + round;
         return meta.heroMode === "fixed" ? "1" : String(round);
     }
-    function poolNumber(key) { return Number(String(key).replace(/^sf/, "")); }
+    function poolNumber(key) { return Number(String(key).replace(/^(sf|pf)/, "")); }
     function preparePool(meta, round, ids, pools = {}, drawn = {}, random = randomInt) {
         const semi = Number(meta.semifinalRound) === Number(round), key = roundPool(meta, round, semi);
-        const size = formatFor(meta, semi).poolSize, old = pools[key] || {};
+        if (!semi && Number(meta.podiumRound) === Number(round) && meta.playoffHeroMode === "semifinal")
+            return { key, pool: pools[key], flags: drawn[key] || {} };
+        const size = !semi && Number(meta.podiumRound) === Number(round) && meta.playoffHeroMode === "round" ? 4 : formatFor(meta, semi).poolSize;
+        const old = pools[key] || {};
         if (key === "1") return { key, pool: pools[key], flags: drawn[key] || {} };
         const pool = Object.fromEntries(ids.filter(id => Array.isArray(old[id]) && old[id].length === size).map(id => [id, old[id]]));
         const missing = ids.filter(id => !pool[id]), used = new Set(Object.values(pool).flat());
@@ -109,12 +119,14 @@
         assert([...excluded].every(h => allHeroes.includes(h)), "Personagem inválido.");
         const eligible = [...new Set(allHeroes)].filter(h => !excluded.has(h));
         const semifinalFormat = input.semifinalFormat || "inherit";
+        const playoffHeroMode = input.playoffHeroMode || "inherit";
         assert(semifinalFormats.includes(semifinalFormat), "Formato de semifinal inválido.");
-        assert(tournamentCapacity(new Set(allHeroes).size, names.length, poolSize, excluded.size, semifinalFormat).valid, "Personagens insuficientes para as rodadas sem repetição.");
+        assert(playoffHeroModes.includes(playoffHeroMode), "Sorteio das finais inválido.");
+        assert(tournamentCapacity(new Set(allHeroes).size, names.length, poolSize, excluded.size, semifinalFormat, playoffHeroMode).valid, "Personagens insuficientes para as rodadas sem repetição.");
         const swissRounds = elimination === "swiss" ? Number(input.swissRounds) : null;
         assert(elimination !== "swiss" || (Number.isInteger(swissRounds) && swissRounds >= 1 &&
             swissRounds <= maxSwiss(names.length)), "Quantidade de rodadas suíças inválida.");
-        return { ownerUid, title, date: input.date, createdAt: now, mode, poolSize, ban, elimination, semifinalFormat,
+        return { ownerUid, title, date: input.date, createdAt: now, mode, poolSize, ban, elimination, semifinalFormat, playoffHeroMode,
             heroMode: input.heroMode, roundExecution: input.roundExecution || (elimination === "swiss" ? "parallel" : "sequential"),
             swissRounds, swissPlayoffs: elimination === "swiss" && names.length >= 4, eligible, status: "setup", round: 0,
             players: Object.fromEntries(names.map((name, i) => ["p" + i, { name, generation: "1" }])) };
@@ -172,12 +184,35 @@
     }
     function roundLabel(meta, round) {
         const n = Number(round);
+        if (n === Number(meta.podiumRound)) return "Final e 3º lugar";
         if (n === Number(meta.semifinalRound)) return "Semifinais";
         if (meta.elimination === "swiss" && hasPlayoffs(meta)) {
             if (n === Number(meta.swissRounds) + 1) return "Semifinais";
             if (n === Number(meta.swissRounds) + 2) return "Final";
         }
         return "Rodada " + n;
+    }
+    function placementLabel(value) { return value === "final" ? "Final" : value === "third" ? "Disputa de 3º lugar" : ""; }
+    function pairPlacement(podium, a, b) {
+        if (!podium || !a || !b) return "";
+        if ([a, b].every(p => podium.finalists.includes(p))) return "final";
+        if ([a, b].every(p => podium.thirdPlacePlayers.includes(p))) return "third";
+        return "";
+    }
+    function semifinalPodium(meta, schedule, matches) {
+        const round = Number(meta.semifinalRound || (hasPlayoffs(meta) ? Number(meta.swissRounds) + 1 : 0));
+        const pairs = values(schedule?.[round]);
+        if (!round || pairs.length !== 2 || pairs.some(p => !p.a || !p.b || !p.room)) return null;
+        if (new Set(pairs.flatMap(p => [p.a, p.b])).size !== 4) return null;
+        const finalists = [], thirdPlacePlayers = [];
+        for (const p of pairs) {
+            const m = matches?.[p.room];
+            if (!m) return null;
+            const winner = matchState(m.spec || { a: p.a, b: p.b, mode: meta.mode, ban: meta.ban }, m).winner;
+            if (!winner) return null;
+            finalists.push(winner); thirdPlacePlayers.push(winner === p.a ? p.b : p.a);
+        }
+        return { round, finalists, thirdPlacePlayers };
     }
     function standings(meta, points = {}) {
         const rows = Object.keys(meta.players).map(id => ({ id, points: Number(points[id]) || 0 }));
@@ -265,8 +300,26 @@
             finished = complete && active.length === 1;
             if (finished) champions = active.slice();
         }
+        const podium = semifinalPodium(meta, schedule, matches);
+        let placements = null;
+        if (podium && current === podium.round && complete) {
+            active = [...podium.finalists, ...podium.thirdPlacePlayers];
+            finished = false; champions = []; nextStage = "final";
+        } else if (podium && current === podium.round + 1) {
+            const results = values(schedule[current]).map(p => ({ pair: p,
+                kind: pairPlacement(podium, p.a, p.b),
+                winner: p.room && matches[p.room] ? matchState(matches[p.room].spec, matches[p.room]).winner : null }));
+            const final = results.find(r => r.kind === "final"), third = results.find(r => r.kind === "third");
+            const needsThird = !!meta.podiumRound;
+            finished = complete && !!final?.winner && (!needsThird || !!third?.winner);
+            champions = finished ? [final.winner] : [];
+            active = finished ? champions.slice() : [...podium.finalists, ...podium.thirdPlacePlayers];
+            nextStage = "";
+            if (finished) placements = { first: final.winner, second: final.winner === final.pair.a ? final.pair.b : final.pair.a,
+                third: third?.winner || null, fourth: third?.winner ? (third.winner === third.pair.a ? third.pair.b : third.pair.a) : null };
+        }
         return { losses, points, byes, opponents, active, complete, current, finished, champions,
-            ranking, nextStage, mustQualify, candidates };
+            ranking, nextStage, mustQualify, candidates, podium, placements };
     }
     function validatePairs(meta, analysis, pairs) {
         const active = analysis ? analysis.active : Object.keys(meta.players);
@@ -274,6 +327,12 @@
         assert(pairs.every(p => Array.isArray(p) && p.length === 2 && p[0]), "Selecione os jogadores de cada confronto.");
         const ids = pairs.flat().filter(Boolean);
         assert(new Set(ids).size === ids.length, "Cada jogador só pode aparecer uma vez.");
+        if (analysis?.nextStage === "final" && analysis.podium) {
+            const kinds = pairs.map(([a, b]) => pairPlacement(analysis.podium, a, b));
+            assert(pairs.length === 2 && kinds.includes("final") && kinds.includes("third"),
+                "Os vencedores disputam a final e os perdedores disputam o 3º lugar.");
+            return true;
+        }
         if (meta.elimination === "swiss" && analysis?.nextStage === "semifinal") {
             assert(pairs.length === 2 && pairs.every(p => p[1]) && ids.length === 4 &&
                 ids.every(p => analysis.candidates.includes(p)) && analysis.mustQualify.every(p => ids.includes(p)),
@@ -301,5 +360,5 @@
         if (active.length === 2) assert(pairs.length === 1 && pairs[0][1], "A final precisa de dois jogadores.");
         return true;
     }
-    return { norm, values, entries, assert, randomInt, shuffle, code, maxSwiss, heroCapacity, tournamentCapacity, semifinalFormats, formatFor, isSemifinal, roundPool, poolNumber, preparePool, execution, managedStarts, startable, create, deal, matchState, choices, hasPlayoffs, roundLabel, standings, publicStandings, previousMeetings, analyze, validatePairs };
+    return { norm, values, entries, assert, randomInt, shuffle, code, maxSwiss, heroCapacity, tournamentCapacity, semifinalFormats, playoffHeroModes, formatFor, isSemifinal, roundPool, poolNumber, preparePool, execution, managedStarts, startable, create, deal, matchState, choices, hasPlayoffs, roundLabel, placementLabel, pairPlacement, semifinalPodium, standings, publicStandings, previousMeetings, analyze, validatePairs };
 });

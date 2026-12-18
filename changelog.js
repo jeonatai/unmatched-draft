@@ -11,7 +11,7 @@ const CHANGELOG = {
     versions: [
         {
             version: 'V0.9.9.4',
-            rev: 3, // reúne as novidades das versões 0.9.9.4 a 0.9.9.7
+            rev: 4, // reúne as novidades das versões 0.9.9.4 a 0.9.9.7
             items: [
                 { icon: '🏆', text: 'O suíço classifica os quatro melhores para as semifinais e a final. O administrador define os confrontos e decide empates na última vaga.' },
                 { icon: '📊', text: 'A classificação usa pontos. Em todos os sistemas, o administrador escolhe confrontos simultâneos ou um por vez.' },
@@ -20,7 +20,8 @@ const CHANGELOG = {
                 { icon: '🔑', text: 'Entre no torneio pelo Ao Vivo com o nome e a senha do jogador.' },
                 { icon: '🗑', text: 'Destrua um torneio aberto pelo Ao Vivo com a conta que o criou. Os resultados publicados permanecem no feed.' },
                 { icon: '💾', text: 'Salve uma partida comum com código personalizado e retome o combate em outro momento.' },
-                { icon: '⚔️', text: 'Semifinais com formato próprio: Melhor de 3 com banimento ou 1v1 com quatro personagens, com ou sem banimento.' }
+                { icon: '⚔️', text: 'Semifinais com formato próprio: Melhor de 3 com banimento ou 1v1 com quatro personagens, com ou sem banimento.' },
+                { icon: '🏅', text: 'Os vencedores das semifinais disputam a final e os perdedores disputam o 3º lugar. O admin escolhe manter os quatro heróis da semifinal ou sortear novamente.' }
             ]
         },
         {

@@ -27,7 +27,8 @@ test("seis rodadas com folgas, pontos, semifinais e final", () => {
             assert.equal(Object.values(a.byes).reduce((x, y) => x + y, 0), 6);
         }
         if (round === 7) { assert.equal(rooms.length, 2); assert.equal(a.nextStage, "final"); }
-        if (round === 8) { assert.equal(rooms.length, 1); assert(a.finished); assert.equal(a.champions.length, 1); }
+        if (round === 8) { assert.equal(rooms.length, 2); assert(a.finished); assert.equal(a.champions.length, 1);
+            assert.equal(new Set(Object.values(a.placements)).size, 4); }
     }
 });
 function publicLive(s) {

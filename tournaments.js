@@ -90,6 +90,9 @@
     const semiOptions = () => [["inherit", "Usar o formato geral"], ["bestof3ban", "Melhor de 3 · 4 personagens · com banimento"],
         ["single4ban", "1v1 · 4 personagens · com banimento"], ["single4", "1v1 · 4 personagens · sem banimento"]];
     function semiLabel(value) { return semiOptions().find(([v]) => v === (value || "inherit"))?.[1] || "Formato geral"; }
+    const playoffOptions = () => [["inherit", "Seguir o sorteio geral"], ["round", "Sortear novamente na final e no 3º lugar"],
+        ["semifinal", "Manter os 4 heróis da semifinal"]];
+    function playoffLabel(value) { return playoffOptions().find(([v]) => v === (value || "inherit"))?.[1] || "Sorteio geral"; }
     function formatFields(initialCount = 4) {
         const format = select([["single2", "1v1 · 2 personagens por jogador"], ["single4", "1v1 · 4 personagens por jogador"],
             ["bestof3", "Melhor de 3 · 4 personagens por jogador"]], "single2");
@@ -108,18 +111,20 @@
         const heroMode = select([["round", "Novo sorteio por rodada"], ["fixed", "Personagens fixos até o fim"]], "round");
         const rhythm = select([["parallel", "Simultâneos"], ["sequential", "Um confronto por vez"]], "parallel");
         const semifinal = select(semiOptions(), "inherit");
+        const playoff = select(playoffOptions(), "inherit");
         const read = () => ({ mode: format.value === "bestof3" ? "bestof3" : "single",
             poolSize: format.value === "single2" ? 2 : 4, ban: ban.checked && !ban.disabled,
-            semifinalFormat: semifinal.value, elimination: system.value, swissRounds: Number(rounds.value), heroMode: heroMode.value, roundExecution: rhythm.value });
+            semifinalFormat: semifinal.value, playoffHeroMode: playoff.value, elimination: system.value, swissRounds: Number(rounds.value), heroMode: heroMode.value, roundExecution: rhythm.value });
         return { nodes: [field("Formato dos confrontos", format), toggle, field("Sistema do torneio", system), roundsField,
             field("Formato das semifinais", semifinal), help("A final e as demais rodadas usam o formato geral."),
+            field("Sorteio da final e do 3º lugar", playoff), help("As duas opções de playoff usam quatro heróis por jogador na semifinal."),
             field("Sorteio de personagens", heroMode), field("Início dos confrontos", rhythm)], read, updateCount,
-            onChange: fn => { format.addEventListener("change", fn); semifinal.addEventListener("change", fn); } };
+            onChange: fn => { format.addEventListener("change", fn); semifinal.addEventListener("change", fn); playoff.addEventListener("change", fn); } };
     }
     function heroPicker(formats, count) {
         const selected = new Set(heroes()), group = card("Personagens disponíveis"), grid = el("div", "t-hero-grid");
         const search = input("search", "", "Pesquisar personagem"), info = help("");
-        function capacity() { const f = formats.read(); return C.tournamentCapacity(heroes().length, Number(count.value), f.poolSize, heroes().length - selected.size, f.semifinalFormat); }
+        function capacity() { const f = formats.read(); return C.tournamentCapacity(heroes().length, Number(count.value), f.poolSize, heroes().length - selected.size, f.semifinalFormat, f.playoffHeroMode); }
         function update() {
             const c = capacity(), excluded = heroes().length - selected.size;
             info.textContent = "São necessários " + c.required + " personagens sem repetição. Disponíveis: " + c.available +
@@ -201,6 +206,7 @@
             help(dateText(meta.date) + " · " + (meta.mode === "bestof3" ? "Melhor de 3" : "1v1") +
                 " · " + meta.poolSize + " personagens · " + (meta.ban ? "Com banimento" : "Sem banimento")),
             help("Semifinais: " + semiLabel(meta.semifinalFormat)),
+            help("Final e 3º lugar · " + playoffLabel(meta.playoffHeroMode)),
             actions(button("Copiar convite", copyInvite), button("Voltar ao menu", menu)));
         if (isAdmin) c.append(actions(button("Painel do administrador", () => run(() => adminPanel()))));
         else c.append(actions(button("Acesso de administrador", () => adminLogin(() => openLobby(state.code)))));
@@ -272,7 +278,7 @@
     function renderMatch(v) {
         const { meta, record, state: st, action } = v, spec = record.spec;
         const c = card(name(meta, spec.a) + " × " + name(meta, spec.b));
-        c.append(help(C.roundLabel(meta, spec.round) + " · " + phaseLabel(st.phase) + " · " + st.score[spec.a] + " × " + st.score[spec.b]));
+        c.append(help((C.placementLabel(spec.placement) || C.roundLabel(meta, spec.round)) + " · " + phaseLabel(st.phase) + " · " + st.score[spec.a] + " × " + st.score[spec.b]));
         if (st.phase === "ready") {
             if (C.managedStarts(meta)) c.append(help("Aguardando o administrador liberar o confronto."));
             else c.append(actions(button("Iniciar confronto", () => matchAction("begin"), "")));
@@ -355,7 +361,7 @@
         Object.entries(b.meta.players).forEach(([pid, p]) => {
             const row = el("div", "t-roster-item t-title-row");
             row.append(el("span", "", p.name + " · " + (b.members?.[pid] ? "Cadastrado" : "Aguardando senha")
-                + (b.drawn?.[b.meta.heroMode === "fixed" ? 1 : Math.max(1, b.meta.round)]?.[pid] ? " · Sorteou" : "")),
+                + (b.drawn?.[b.assignments?.[pid]?.poolRound || (b.meta.heroMode === "fixed" ? 1 : Math.max(1, b.meta.round))]?.[pid] ? " · Sorteou" : "")),
                 actions(button("Renomear", () => renameForm(b, pid)), button("Redefinir senha", () => run(async () => {
                     if (!window.confirm("Redefinir a senha de " + p.name + "? A pessoa precisará cadastrar uma nova.")) return;
                     await F.resetPassword(b.code, pid); await adminPanel();
@@ -368,7 +374,7 @@
         if (b.meta.status === "setup" && b.meta.round === 1)
             controls.append(actions(button("Iniciar torneio", () => run(async () => { await F.start(b.code); await adminPanel(); }), "")));
         if (b.meta.status === "running" && a.complete && !a.finished)
-            controls.append(actions(button(a.nextStage === "semifinal" ? "Definir semifinais" : a.nextStage === "final" ? "Definir final" : "Definir próxima rodada",
+            controls.append(actions(button(a.nextStage === "semifinal" ? "Definir semifinais" : a.nextStage === "final" ? (a.podium ? "Definir final e 3º lugar" : "Definir final") : "Definir próxima rodada",
                 () => pairEditor(b, a.current + 1, false), "")));
         if (["setup", "running"].includes(b.meta.status)) {
             const rhythm = select([["parallel", "Simultâneos"], ["sequential", "Um confronto por vez"]], C.execution(b.meta));
@@ -384,6 +390,15 @@
             semifinal.disabled = saveSemi.disabled = !!started;
             controls.append(field("Formato das semifinais", semifinal), help(started ? "A semifinal já começou." :
                 "Pode ser alterado até o início das semifinais. Se mudar a quantidade de personagens, pode ser necessário sortear novamente."), actions(saveSemi));
+            const playoff = select(playoffOptions(), b.meta.playoffHeroMode || "inherit");
+            const podiumRound = b.meta.podiumRound || (semiRound ? Number(semiRound) + 1 : null);
+            const locked = !!(podiumRound && b.schedule?.[podiumRound]);
+            const savePlayoff = button("Salvar sorteio da final e do 3º lugar", () => run(async () => {
+                await F.setPlayoffHeroMode(b.code, playoff.value); await adminPanel();
+            }));
+            playoff.disabled = savePlayoff.disabled = locked;
+            controls.append(field("Sorteio da final e do 3º lugar", playoff), help(locked ? "Os confrontos já foram definidos." :
+                "Escolha até definir a final e a disputa de 3º lugar."), actions(savePlayoff));
         }
         if (b.meta.status === "running" && !a.complete && C.managedStarts(b.meta)) {
             const pairs = Object.values(b.schedule?.[a.current] || {}).filter(p => p.room);
@@ -408,7 +423,9 @@
         }))));
         if (b.meta.status === "running" && a.finished)
             controls.append(actions(button("Finalizar torneio", () => run(async () => { await F.finish(b.code); await adminPanel(); }), "")));
-        if (a.finished) controls.append(help("Classificação final: " + nameList(b.meta, a.champions)));
+        if (a.finished) controls.append(help(a.placements ? ["1º", "2º", "3º", "4º"].map((label, i) => {
+            const id = a.placements[["first", "second", "third", "fourth"][i]]; return id ? label + " · " + name(b.meta, id) : "";
+        }).filter(Boolean).join(" | ") : "Classificação final: " + nameList(b.meta, a.champions)));
         if (b.meta.elimination === "swiss")
             controls.append(help("Pontuação: " + Object.keys(b.meta.players).sort((x, y) => a.points[y] - a.points[x])
                 .map(p => name(b.meta, p) + " " + a.points[p]).join(" · ")));
@@ -431,6 +448,7 @@
                 if (!p.b) { r.append(help(name(b.meta, p.a) + " · Folga")); continue; }
                 const m = b.matches?.[p.room], st = C.matchState(m.spec, m), row = card(name(b.meta, p.a) + " × " + name(b.meta, p.b));
                 row.classList.add("t-match");
+                if (p.placement) row.append(help(C.placementLabel(p.placement)));
                 row.append(help("Sala " + p.room.toUpperCase() + " · " + phaseLabel(st.phase) + " · " + st.score[p.a] + " × " + st.score[p.b]));
                 row.append(actions(button("Copiar código", () => {
                     const value = p.room.toUpperCase();
@@ -453,7 +471,7 @@
         const form = el("form", "t-form"), rows = el("div", "t-stack"), data = [];
         const markSemi = input("checkbox"); markSemi.checked = Number(b.meta.semifinalRound) === round;
         const semiChoice = el("label", "t-check"); semiChoice.append(markSemi, el("span", "", "Esta rodada é a semifinal"));
-        const canMark = b.meta.elimination === "double" && [3, 4].includes(ids.length);
+        const canMark = b.meta.elimination === "double" && analysis?.nextStage !== "final" && [3, 4].includes(ids.length);
         const opts = [["", "Selecione"], ...ids.map(p => [p, name(b.meta, p) + (analysis && b.meta.elimination === "swiss" ? " · " + analysis.points[p] + " pts" : "")])];
         function add(a = "", q = "") {
             const itemBox = el("div", "t-pair-item"), row = el("div", "t-pair");
@@ -461,9 +479,11 @@
             const history = el("p", "t-pair-history"); history.setAttribute("role", "status");
             function updateHistory() {
                 const meetings = C.previousMeetings(b.meta, b.schedule, b.matches, left.value, right.value, round);
-                history.hidden = !meetings.length;
-                history.textContent = meetings.map(m => "Já se enfrentaram · " + C.roundLabel(b.meta, m.round)
-                    + " · " + name(b.meta, m.winner) + " venceu (" + m.winnerScore + " × " + m.loserScore + ")").join(" | ");
+                const placement = analysis?.nextStage === "final" ? C.placementLabel(C.pairPlacement(analysis.podium, left.value, right.value)) : "";
+                history.hidden = !meetings.length && !placement;
+                history.textContent = [placement, ...meetings.map(m => "Já se enfrentaram · " + C.roundLabel(b.meta, m.round)
+                    + " · " + name(b.meta, m.winner) + " venceu (" + m.winnerScore + " × " + m.loserScore + ")")
+                ].filter(Boolean).join(" | ");
             }
             left.addEventListener("change", updateHistory); right.addEventListener("change", updateHistory); updateHistory();
             const item = { left, right, row: itemBox }; data.push(item);
@@ -471,14 +491,18 @@
                 data.splice(data.indexOf(item), 1); itemBox.remove();
             })); itemBox.append(row, history); rows.append(itemBox);
         }
-        if (correcting && b.schedule?.[round]) Object.values(b.schedule[round]).forEach(p => add(p.a, p.b || ""));
+        if (correcting && b.schedule?.[round]) {
+            const existing = Object.values(b.schedule[round]); existing.forEach(p => add(p.a, p.b || ""));
+            if (analysis?.nextStage === "final" && analysis.podium && existing.length === 1) add(...analysis.podium.thirdPlacePlayers);
+        }
         else {
             const suggestions = Sim.suggested(b.meta, analysis);
             if (suggestions) suggestions.forEach(([a, q]) => add(a, q || ""));
             else add();
         }
         const submit = el("button", "", "Salvar confrontos"); submit.type = "submit";
-        form.append(help(analysis?.nextStage === "semifinal"
+        form.append(help(analysis?.nextStage === "final" && analysis.podium ? "Os vencedores das semifinais disputam a final. Os perdedores disputam o 3º lugar."
+            : analysis?.nextStage === "semifinal"
                 ? "Selecione os quatro classificados e forme as duas semifinais. Em caso de empate na última vaga, escolha quem avança."
                 : "Escolha manualmente os adversários. Cada jogador ativo deve aparecer uma vez."),
             correcting ? help("Confrontos alterados serão reiniciados e rodadas seguintes serão removidas. Os confrontos mantidos preservam seus resultados.") : help("Os confrontos serão visíveis no torneio após salvar."),
@@ -540,9 +564,10 @@
         screen("simulation", "Simulação local");
         const s = state.sim, a = Sim.analyze(s), round = a.current, c = card(s.meta.title + " · " + (round ? C.roundLabel(s.meta, round) : "Preparação"));
         c.append(help("Teste local com NPCs. Os confrontos podem acontecer ao mesmo tempo."));
-        if (a.finished) c.append(el("strong", "", "Campeão: " + nameList(s.meta, a.champions)));
+        if (a.finished) c.append(el("strong", "", a.placements ? ["first", "second", "third", "fourth"].map((k, i) =>
+            a.placements[k] ? (i + 1) + "º · " + name(s.meta, a.placements[k]) : "").filter(Boolean).join(" | ") : "Campeão: " + nameList(s.meta, a.champions)));
         else if (!round || a.complete) {
-            const next = a.nextStage === "semifinal" ? "Definir semifinais" : a.nextStage === "final" ? "Definir final" : "Definir confrontos";
+            const next = a.nextStage === "semifinal" ? "Definir semifinais" : a.nextStage === "final" ? (a.podium ? "Definir final e 3º lugar" : "Definir final") : "Definir confrontos";
             c.append(actions(button(next, () => pairEditor(s, round + 1, false, true), "")));
         }
         content.append(c);
@@ -575,6 +600,7 @@
             for (const p of pairs) {
                 if (!p.room) { group.append(help(name(s.meta, p.a) + " · Folga")); continue; }
                 const m = s.matches[p.room], st = C.matchState(m.spec, m), row = card(name(s.meta, p.a) + " × " + name(s.meta, p.b));
+                if (p.placement) row.append(help(C.placementLabel(p.placement)));
                 row.append(help(phaseLabel(st.phase) + " · " + st.score[p.a] + " × " + st.score[p.b]));
                 if (m.begun && !["playing", "finished"].includes(st.phase)) for (const pid of [p.a, p.b]) {
                     const action = Sim.choice(s, p.room, pid);
@@ -666,12 +692,12 @@
                 c.append(help(dateText(meta.date) + " · " + (meta.mode === "bestof3" ? "Melhor de 3" : "1v1")
                     + " · " + (meta.elimination === "swiss" ? "Suíço" : meta.elimination === "double" ? "Dupla eliminação" : "Eliminação normal")));
                 if (meta.elimination === "swiss") c.append(standingsCard(meta, C.publicStandings(meta, matches)));
-                const r = meta.heroMode === "fixed" ? 1 : Math.max(1, meta.round);
+                const r = C.roundPool(meta, Math.max(1, meta.round));
             c.append(help("Já sortearam: " + (nameList(meta, Object.keys(drawn[r] || {})) || "Ninguém")));
                 Object.values(matches || {}).filter(m => Number(m.round) === Number(meta.round)).forEach(m => {
                     if (m.state === "bye") { c.append(help(name(meta, m.a) + " · Folga")); return; }
                     const row = el("div", "t-live-match"), status = help(phaseLabel(m.state) + " · " + (m.scoreA || 0) + " × " + (m.scoreB || 0));
-                    row.append(help(C.roundLabel(meta, m.round) + " · " + name(meta, m.a) + " × " + name(meta, m.b)), status);
+                    row.append(help((C.placementLabel(m.placement) || C.roundLabel(meta, m.round)) + " · " + name(meta, m.a) + " × " + name(meta, m.b)), status);
                     if (m.startedAt) { const timer = el("span", "t-clock", duration(Date.now() - m.startedAt)); timer.dataset.tStart = String(m.startedAt); status.append(" · ", timer); }
                     if (m.heroA && m.heroB) row.append(help(m.heroA + " × " + m.heroB));
                     if (Object.keys(m.history || {}).length) {
