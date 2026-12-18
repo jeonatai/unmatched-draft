@@ -3569,7 +3569,7 @@ function getPlayerProfileData(playerName) {
     const characters = [...characterStats.values()].sort((a, b) =>
         b.plays - a.plays || b.wins - a.wins || a.name.localeCompare(b.name, "pt-BR")
     );
-    const bestCharacter = [...characterStats.values()].sort((a, b) =>
+    const bestCharacter = [...characterStats.values()].filter(character => character.wins > 0).sort((a, b) =>
         b.wins - a.wins || b.plays - a.plays || a.name.localeCompare(b.name, "pt-BR")
     )[0] || null;
     return { matches, characters, mostUsed: characters[0] || null, bestCharacter };
@@ -3592,7 +3592,7 @@ function createPlayerProfilePanel(playerName) {
 
     const statsNote = document.createElement("p");
     statsNote.className = "player-detail-stats-note";
-    statsNote.textContent = "Destaques calculados em duelos 1v1, cada combate da Melhor de 3 e Sorteio Rápido com 2 jogadores.";
+    statsNote.textContent = "Cada combate 1v1 conta um uso do herói, inclusive na Melhor de 3. Os destaques incluem Sorteio Rápido com 2 jogadores.";
     panel.appendChild(statsNote);
 
     const stats = document.createElement("div");
@@ -3628,17 +3628,17 @@ function createPlayerProfilePanel(playerName) {
             art.appendChild(fallback);
         }
         const value = document.createElement("strong");
-        value.textContent = character ? character.name : "Sem dados";
+        value.textContent = character ? character.name : (label === "Mais vitórias com" ? "Sem vitórias" : "Sem dados");
         const detail = document.createElement("small");
         detail.textContent = character
             ? extra(character)
-            : "Os personagens aparecerão nas próximas partidas.";
+            : (label === "Mais vitórias com" ? "Nenhuma vitória registrada." : "Nenhum uso registrado.");
         card.append(title, art, value, detail);
         return card;
     };
     stats.append(
         createStat("Personagem mais usado", data.mostUsed, character =>
-            character.plays + (character.plays === 1 ? " partida" : " partidas")
+            character.plays + (character.plays === 1 ? " uso" : " usos")
         ),
         createStat("Mais vitórias com", data.bestCharacter, character =>
             character.wins + (character.wins === 1 ? " vitória" : " vitórias") + " · " + character.plays + " usos"
