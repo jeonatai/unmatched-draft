@@ -3422,21 +3422,24 @@ function attachFeedListener() {
 }
 function computePlayerRanking(posts) {
     const stats = new Map();
-    Object.values(posts || {}).filter(post => post && !post.hidden).forEach(post => {
-        const participants = post.participants || [];
-        if (!participants.length) return;
-        const hasWinner = participants.some(p => p && p.won);
-        const isDraw = !hasWinner && (participants.some(p => /empate/i.test(p.note || '')) || /empate/i.test(participants[0]?.note || ''));
-        participants.forEach(p => {
-            if (!p || !String(p.name || '').trim()) return;
-            const name = String(p.name).trim();
-            if (playerRankingHiddenNames.has(name)) return;
-            const row = stats.get(name) || { name, wins: 0, losses: 0, draws: 0, games: 0 };
-            row.games++;
-            if (isDraw) row.draws++;
-            else if (p.won) row.wins++;
-            else row.losses++;
-            stats.set(name, row);
+    Object.values(posts || {}).filter(post => post && !post.hidden).forEach(source => {
+        PlayerStatsGames.expand(source).forEach(post => {
+            if (post.statResult === "unknown") return;
+            const participants = playerPostParticipants(post);
+            if (!participants.length) return;
+            const hasWinner = participants.some(p => p && p.won);
+            const isDraw = post.statResult === "draw" || (!hasWinner && participants.some(p => /empate/i.test(p?.note || '')));
+            participants.forEach(p => {
+                if (!p || !String(p.name || '').trim()) return;
+                const name = String(p.name).trim();
+                if (playerRankingHiddenNames.has(name)) return;
+                const row = stats.get(name) || { name, wins: 0, losses: 0, draws: 0, games: 0 };
+                row.games++;
+                if (isDraw) row.draws++;
+                else if (p.won) row.wins++;
+                else row.losses++;
+                stats.set(name, row);
+            });
         });
     });
     const rows = [...stats.values()];
@@ -3533,33 +3536,36 @@ function getPlayerProfileData(playerName) {
         characterStats.set(name, row);
     };
 
-    Object.entries(allPostsData || {}).forEach(([postId, post]) => {
-        if (!post || post.hidden) return;
-        const participants = playerPostParticipants(post);
-        const playerIndex = participants.findIndex(participant =>
-            normalizePlayerProfileName(participant?.name) === wantedName
-        );
-        if (playerIndex < 0) return;
+    Object.entries(allPostsData || {}).forEach(([postId, source]) => {
+        if (!source || source.hidden) return;
+        PlayerStatsGames.expand(source).forEach(post => {
+            const participants = playerPostParticipants(post);
+            const playerIndex = participants.findIndex(participant =>
+                normalizePlayerProfileName(participant?.name) === wantedName
+            );
+            if (playerIndex < 0) return;
 
-        const participant = participants[playerIndex];
-        const combats = playerPostCombats(post);
-        if (isPlayerProfileDuel(post, participants)) {
-            let combatHeroCount = 0;
-            combats.forEach(combat => {
-                const hero = playerIndex === 0 ? combat?.p1Hero : combat?.p2Hero;
-                if (!hero || String(hero).trim() === "?") return;
-                const winner = normalizePlayerProfileName(combat?.winnerName);
-                const wonCombat = winner ? winner === wantedName : post.mode !== "bestof3" && !!participant.won;
-                recordCharacter(hero, wonCombat);
-                combatHeroCount++;
-            });
-            if (!combatHeroCount) recordCharacter(participant.hero, !!participant.won);
-        }
+            const participant = participants[playerIndex];
+            const combats = playerPostCombats(post);
+            if (isPlayerProfileDuel(post, participants)) {
+                let combatHeroCount = 0;
+                combats.forEach(combat => {
+                    const hero = playerIndex === 0 ? combat?.p1Hero : combat?.p2Hero;
+                    if (!hero || String(hero).trim() === "?") return;
+                    const winner = normalizePlayerProfileName(combat?.winnerName);
+                    const wonCombat = winner ? winner === wantedName : post.mode !== "bestof3" && !!participant.won;
+                    recordCharacter(hero, wonCombat);
+                    combatHeroCount++;
+                });
+                if (!combatHeroCount) recordCharacter(participant.hero, !!participant.won);
+            }
 
-        matches.push({ postId, post, participant, participants, playerIndex, combats });
+            if (!post.statUsageOnly) matches.push({ postId, post, participant, participants, playerIndex, combats });
+        });
     });
 
-    matches.sort((a, b) => (Number(b.post.timestamp) || 0) - (Number(a.post.timestamp) || 0));
+    matches.sort((a, b) => (Number(b.post.timestamp) || 0) - (Number(a.post.timestamp) || 0) ||
+        (a.postId === b.postId ? (b.post.statSeriesRound || 0) - (a.post.statSeriesRound || 0) : 0));
     const characters = [...characterStats.values()].sort((a, b) =>
         b.plays - a.plays || b.wins - a.wins || a.name.localeCompare(b.name, "pt-BR")
     );
@@ -3586,7 +3592,7 @@ function createPlayerProfilePanel(playerName) {
 
     const statsNote = document.createElement("p");
     statsNote.className = "player-detail-stats-note";
-    statsNote.textContent = "Destaques calculados em duelos 1v1, Melhor de 3 e Sorteio Rápido com 2 jogadores.";
+    statsNote.textContent = "Destaques calculados em duelos 1v1, cada combate da Melhor de 3 e Sorteio Rápido com 2 jogadores.";
     panel.appendChild(statsNote);
 
     const stats = document.createElement("div");
@@ -3654,7 +3660,8 @@ function createPlayerProfilePanel(playerName) {
         const title = document.createElement("strong");
         const hasWinner = participants.some(player => player?.won);
         const isDraw = !hasWinner && participants.some(player => /empate/i.test(player?.note || ""));
-        const result = participant.won ? "Vitória" : (isDraw ? "Empate" : "Derrota");
+        const result = post.statResult === "unknown" ? "Resultado não registrado" :
+            (participant.won ? "Vitória" : (isDraw ? "Empate" : "Derrota"));
         const opponents = participants
             .filter((player, index) => index !== playerIndex && player?.name)
             .map(player => player.name);
@@ -3665,6 +3672,7 @@ function createPlayerProfilePanel(playerName) {
         const durationMs = Number(post.durationMs) || combats.reduce((sum, combat) => sum + (Number(combat?.durationMs) || 0), 0);
         const mapNames = [...new Set(combats.map(combat => String(combat?.mapName || "").trim()).filter(Boolean))];
         const metaParts = [date];
+        if (post.statSeries) metaParts.push(post.statSeriesRound ? "Melhor de 3 · Combate " + post.statSeriesRound : "Melhor de 3 · placar registrado");
         if (durationMs > 0) metaParts.push(formatDuration(durationMs));
         if (mapNames.length) metaParts.push(mapNames.join(", "));
         meta.textContent = metaParts.join(" · ");
@@ -3892,22 +3900,27 @@ function computePlayerH2H(nameA, nameB) {
 
     let winsA = 0, winsB = 0, draws = 0;
     const recent = [];
-    Object.values(allPostsData || {}).forEach(post => {
-        if (!post || post.hidden) return;
-        const parts = playerPostParticipants(post).filter(p => p && String(p.name || '').trim());
-        const pa = parts.find(p => String(p.name).trim() === nameA);
-        const pb = parts.find(p => String(p.name).trim() === nameB);
-        if (!pa || !pb) return;
-        const hasWinner = parts.some(p => p.won);
-        const isDraw = !hasWinner && parts.some(p => /empate/i.test(p.note || ''));
-        let result = null;
-        if (isDraw) { draws++; result = 'draw'; }
-        else if (pa.won && !pb.won) { winsA++; result = 'a'; }
-        else if (pb.won && !pa.won) { winsB++; result = 'b'; }
-        else return;   // na mesma equipe (ou sem vencedor): não é confronto direto
-        recent.push({ ts: Number(post.timestamp) || 0, result, mode: post.mode, heroA: pa.hero, heroB: pb.hero });
+    Object.values(allPostsData || {}).forEach(source => {
+        if (!source || source.hidden) return;
+        PlayerStatsGames.expand(source).forEach(post => {
+            if (post.statResult === "unknown") return;
+            const parts = playerPostParticipants(post).filter(p => p && String(p.name || '').trim());
+            const pa = parts.find(p => String(p.name).trim() === nameA);
+            const pb = parts.find(p => String(p.name).trim() === nameB);
+            if (!pa || !pb) return;
+            const hasWinner = parts.some(p => p.won);
+            const isDraw = post.statResult === "draw" || (!hasWinner && parts.some(p => /empate/i.test(p.note || '')));
+            let result = null;
+            if (isDraw) { draws++; result = 'draw'; }
+            else if (pa.won && !pb.won) { winsA++; result = 'a'; }
+            else if (pb.won && !pa.won) { winsB++; result = 'b'; }
+            else return;
+            recent.push({ ts: Number(post.timestamp) || 0, result, mode: post.mode,
+                heroA: pa.hero, heroB: pb.hero, series: !!post.statSeries,
+                round: post.statSeriesRound, inferred: !!post.statInferred });
+        });
     });
-    recent.sort((x, y) => y.ts - x.ts);
+    recent.sort((x, y) => y.ts - x.ts || (y.round || 0) - (x.round || 0));
 
     const pA = (ra.wins + 10) / (ra.wins + ra.losses + 20);
     const pB = (rb.wins + 10) / (rb.wins + rb.losses + 20);
@@ -4011,7 +4024,8 @@ function renderPlayerH2H() {
             const li = el('li');
             const who = m.result === 'draw' ? 'Empate' : ('Vitória de ' + (m.result === 'a' ? nameA : nameB));
             const heroes = (m.heroA && m.heroB && m.heroA !== '?' && m.heroB !== '?') ? ' · ' + m.heroA + ' vs ' + m.heroB : '';
-            li.textContent = formatAuditDate(m.ts) + ' · ' + who + heroes;
+            const series = m.series ? (m.round ? ' · Melhor de 3, combate ' + m.round : ' · Melhor de 3') : '';
+            li.textContent = formatAuditDate(m.ts) + ' · ' + who + heroes + series;
             list.appendChild(li);
         });
         card.appendChild(list);
