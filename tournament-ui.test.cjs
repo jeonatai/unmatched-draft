@@ -63,6 +63,19 @@ test("interface do simulador permite escolher pares, revelar e iniciar juntos", 
     p.click("Concluir rodada com NPCs"); await settle();
     assert(p.find("button", "Definir confrontos"));
 });
+test("simulador usa nomes personalizados e os preserva ao mudar a quantidade", async () => {
+    const p = page(); p.ids["btn-go-tournament"].emit("click"); p.click("Testar com NPCs"); await settle();
+    const field = label => p.all().find(n => n.tag === "label" && n.children[0]?.textContent === label)?.children[1];
+    const count = field("Quantidade de NPCs"); count.value = "2"; count.emit("change");
+    let first = field("NPC 1"), second = field("NPC 2");
+    first.value = "Ana"; first.emit("input"); second.value = "Bia"; second.emit("input");
+    count.value = "3"; count.emit("change"); assert.equal(field("NPC 1").value, "Ana");
+    count.value = "2"; count.emit("change"); assert.equal(field("NPC 2").value, "Bia");
+    p.all().find(n => n.tag === "form").emit("submit"); await settle();
+    assert.equal(p.title(), "Simulação local"); p.click("Definir confrontos");
+    const labels = p.all().filter(n => n.tag === "option").map(n => n.textContent);
+    assert(labels.includes("Ana")); assert(labels.includes("Bia"));
+});
 
 test("definição de confronto avisa ao escolher um reencontro e atualiza a indicação", async () => {
     const meta = C.create({ title: "Copa", date: 1000, names: ["Ana", "Bia", "Caio", "Dani"],

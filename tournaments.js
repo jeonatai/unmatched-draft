@@ -606,15 +606,27 @@
         const form = el("form", "t-form"), formats = formatFields(8);
         const count = select(Array.from({ length: 31 }, (_, i) => [String(i + 2), String(i + 2)]), "8");
         const title = input("text", "Teste local", "Nome do torneio"); title.required = true; title.maxLength = 80;
+        const npcNames = Array.from({ length: 32 }, (_, i) => "NPC " + (i + 1));
+        const roster = card("Nomes dos NPCs"), nameGrid = el("div", "t-grid");
+        function editNpcNames() {
+            nameGrid.replaceChildren();
+            for (let i = 0; i < Number(count.value); i++) {
+                const n = input("text", npcNames[i], "NPC " + (i + 1)); n.required = true; n.maxLength = 40;
+                n.addEventListener("input", () => { npcNames[i] = n.value; });
+                nameGrid.append(field("NPC " + (i + 1), n));
+            }
+        }
+        roster.append(help("Edite os nomes para usar na simulação local."), nameGrid);
+        count.addEventListener("change", editNpcNames); editNpcNames();
         const picker = heroPicker(formats, count);
         count.addEventListener("change", () => formats.updateCount(Number(count.value)));
         const submit = el("button", "", "Iniciar simulação"); submit.type = "submit";
         form.append(help("Simulação local. Nenhum resultado será enviado ao feed."), field("Nome do torneio", title), field("Quantidade de NPCs", count),
-            ...formats.nodes, picker.group, actions(submit, button("Voltar", menu)));
+            roster, ...formats.nodes, picker.group, actions(submit, button("Voltar", menu)));
         form.addEventListener("submit", e => { e.preventDefault(); run(() => {
             C.assert(picker.valid(), "Personagens insuficientes para esta configuração.");
             state.sim = Sim.create({ title: title.value, date: Date.now(), ...formats.read(),
-                names: Array.from({ length: Number(count.value) }, (_, i) => "NPC " + (i + 1)), excluded: picker.excluded() }, heroes());
+                names: npcNames.slice(0, Number(count.value)), excluded: picker.excluded() }, heroes());
             renderSim();
         }); }); content.append(form);
     }
