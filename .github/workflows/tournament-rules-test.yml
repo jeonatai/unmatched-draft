@@ -14,6 +14,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: tournament-rules-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -32,4 +36,5 @@ jobs:
       - name: Test tournament logic and rule generation
         run: node --test tournament-core.test.cjs tournament-rules.test.cjs changelog.test.js
       - name: Test rules and tournament service in Firebase emulators
-        run: npx firebase emulators:exec --config firebase.tournament.test.json --only database,auth --project demo-tournament "node --test tournament-firebase.integration.test.cjs tournament-service.integration.test.cjs"
+        timeout-minutes: 4
+        run: npx firebase emulators:exec --config firebase.tournament.test.json --only database,auth --project demo-tournament "timeout 140s node --test --test-concurrency=1 tournament-firebase.integration.test.cjs tournament-service.integration.test.cjs"
