@@ -38,6 +38,29 @@ after(async () => {
         new Promise(resolve => setTimeout(resolve, 2000))
     ]);
 });
+test("formato próprio da semifinal pode ser alterado antes do início", async () => {
+    await F.adminLogin("admin@example.org", "Senha-segura-123");
+    const heroes = Array.from({ length: 24 }, (_, i) => "Herói " + i);
+    const code = await F.create({ title: "Semifinais", date: Date.now(), names: ["Ana", "Bia", "Caio", "Dani"],
+        mode: "single", poolSize: 2, ban: false, elimination: "single", heroMode: "fixed", roundExecution: "parallel" }, heroes);
+    await F.pair(code, [["p0", "p1"], ["p2", "p3"]]);
+    for (const format of ["single4", "single4ban", "bestof3ban"]) {
+        await F.setSemifinalFormat(code, format);
+        const b = await F.bundle(code), spec = b.matches[b.schedule[1].m0.room].spec;
+        assert.equal(spec.poolRound, "sf1");
+        assert.equal(spec.mode, format === "bestof3ban" ? "bestof3" : "single");
+        assert.equal(spec.ban, format !== "single4");
+    }
+    for (const pid of ["p0", "p1", "p2", "p3"]) {
+        await F.playerLogout(); await F.playerLogin(code, pid, "Senha-" + pid + "-123");
+        await F.draw(code, pid, "sf1");
+    }
+    await F.start(code); await F.startRound(code);
+    await assert.rejects(F.setSemifinalFormat(code, "single4"));
+    await F.playerLogout(); await F.playerLogin(code, "p0", "Senha-p0-123");
+    const match = await F.openPlayer(code, "p0");
+    assert.equal(match.state.phase, "save"); assert.equal(match.action.heroes.length, 4);
+});
 test("cria, sorteia, joga, publica e corrige um 1v1 com duas contas", async () => {
     await F.adminLogin("admin@example.org", "Senha-segura-123");
     const heroes = Array.from({ length: 12 }, (_, i) => "Herói " + i);

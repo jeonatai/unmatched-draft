@@ -11,6 +11,54 @@ function rng() {
     let seed = 12345678;
     return n => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return Math.floor(seed / 4294967296 * n); };
 }
+test("semifinal tem formato próprio e exige heróis suficientes", () => {
+    for (const [semifinalFormat, expected] of [
+        ["bestof3ban", { mode: "bestof3", poolSize: 4, ban: true }],
+        ["single4ban", { mode: "single", poolSize: 4, ban: true }],
+        ["single4", { mode: "single", poolSize: 4, ban: false }]
+    ]) {
+        const m = C.create(input({ poolSize: 2, semifinalFormat }), "admin", heroes);
+        assert.deepEqual(C.formatFor(m, true), expected);
+        assert.deepEqual(C.formatFor(m, false), { mode: "single", poolSize: 2, ban: false });
+        assert.throws(() => C.create(input({ poolSize: 2, semifinalFormat }), "admin", heroes.slice(0, 15)));
+    }
+    assert.throws(() => C.create(input({ semifinalFormat: "invalid" }), "admin", heroes));
+});
+for (const heroMode of ["fixed", "round"]) for (const semifinalFormat of ["bestof3ban", "single4ban", "single4"]) {
+    test("semifinal " + semifinalFormat + " · " + heroMode + " e final no formato geral", () => {
+        const s = S.create(input({ poolSize: 2, heroMode, semifinalFormat, roundExecution: "parallel" }), heroes), random = rng();
+        S.prepare(s, [["p0", "p1"], ["p2", "p3"]], random);
+        assert.equal(s.meta.semifinalRound, 1);
+        const semifinal = S.currentPairs(s), pools = s.pools.sf1;
+        assert.equal(new Set(Object.values(pools).flat()).size, 16);
+        if (heroMode === "fixed") for (const id of Object.keys(pools)) assert.deepEqual(pools[id].slice(0, 2), s.pools[1][id]);
+        for (const p of semifinal) {
+            const spec = s.matches[p.room].spec;
+            assert.equal(spec.mode, semifinalFormat === "bestof3ban" ? "bestof3" : "single");
+            assert.equal(spec.ban, semifinalFormat !== "single4");
+        }
+        S.revealAll(s); S.beginRound(s, 100); S.autoDraft(s, random);
+        for (const p of semifinal) {
+            while (!C.matchState(s.matches[p.room].spec, s.matches[p.room]).winner) {
+                S.report(s, p.room, p.a, 200); S.autoDraft(s, random);
+            }
+        }
+        const a = S.analyze(s); assert(a.complete); assert(!a.finished);
+        S.prepare(s, S.suggested(s.meta, a), random);
+        const final = s.matches[S.currentPairs(s)[0].room].spec;
+        assert.equal(final.mode, "single"); assert.equal(final.ban, false);
+        assert.equal(final.poolRound, heroMode === "fixed" ? "1" : "2");
+    });
+}
+test("suíço usa formato especial só nas semifinais e dupla permite marcação manual", () => {
+    for (const elimination of ["swiss", "double"]) {
+        const s = S.create(input({ poolSize: 2, elimination, swissRounds: 1, semifinalFormat: "bestof3ban" }), heroes), random = rng();
+        S.prepare(s, [["p0", "p1"], ["p2", "p3"]], random, elimination === "double");
+        const room = S.currentPairs(s)[0].room, spec = s.matches[room].spec;
+        assert.equal(spec.mode, elimination === "double" ? "bestof3" : "single");
+        if (elimination === "double") assert.equal(s.meta.semifinalRound, 1);
+    }
+});
 test("sorteio distribui sem repetição e respeita exclusões", () => {
     const m = C.create(input({ excluded: [heroes[0]] }), "admin", heroes);
     const pool = C.deal(m, Object.keys(m.players), rng()), all = Object.values(pool).flat();

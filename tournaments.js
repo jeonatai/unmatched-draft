@@ -87,6 +87,9 @@
         form.append(field("Código do torneio", code), actions(submit, button("Voltar", menu)));
         form.addEventListener("submit", e => { e.preventDefault(); run(() => openLobby(code.value)); }); content.append(form);
     }
+    const semiOptions = () => [["inherit", "Usar o formato geral"], ["bestof3ban", "Melhor de 3 · 4 personagens · com banimento"],
+        ["single4ban", "1v1 · 4 personagens · com banimento"], ["single4", "1v1 · 4 personagens · sem banimento"]];
+    function semiLabel(value) { return semiOptions().find(([v]) => v === (value || "inherit"))?.[1] || "Formato geral"; }
     function formatFields(initialCount = 4) {
         const format = select([["single2", "1v1 · 2 personagens por jogador"], ["single4", "1v1 · 4 personagens por jogador"],
             ["bestof3", "Melhor de 3 · 4 personagens por jogador"]], "single2");
@@ -104,17 +107,19 @@
         system.addEventListener("change", () => { roundsField.hidden = system.value !== "swiss"; });
         const heroMode = select([["round", "Novo sorteio por rodada"], ["fixed", "Personagens fixos até o fim"]], "round");
         const rhythm = select([["parallel", "Simultâneos"], ["sequential", "Um confronto por vez"]], "parallel");
+        const semifinal = select(semiOptions(), "inherit");
         const read = () => ({ mode: format.value === "bestof3" ? "bestof3" : "single",
             poolSize: format.value === "single2" ? 2 : 4, ban: ban.checked && !ban.disabled,
-            elimination: system.value, swissRounds: Number(rounds.value), heroMode: heroMode.value, roundExecution: rhythm.value });
+            semifinalFormat: semifinal.value, elimination: system.value, swissRounds: Number(rounds.value), heroMode: heroMode.value, roundExecution: rhythm.value });
         return { nodes: [field("Formato dos confrontos", format), toggle, field("Sistema do torneio", system), roundsField,
+            field("Formato das semifinais", semifinal), help("A final e as demais rodadas usam o formato geral."),
             field("Sorteio de personagens", heroMode), field("Início dos confrontos", rhythm)], read, updateCount,
-            onChange: fn => format.addEventListener("change", fn) };
+            onChange: fn => { format.addEventListener("change", fn); semifinal.addEventListener("change", fn); } };
     }
     function heroPicker(formats, count) {
         const selected = new Set(heroes()), group = card("Personagens disponíveis"), grid = el("div", "t-hero-grid");
         const search = input("search", "", "Pesquisar personagem"), info = help("");
-        function capacity() { return C.heroCapacity(heroes().length, Number(count.value), formats.read().poolSize, heroes().length - selected.size); }
+        function capacity() { const f = formats.read(); return C.tournamentCapacity(heroes().length, Number(count.value), f.poolSize, heroes().length - selected.size, f.semifinalFormat); }
         function update() {
             const c = capacity(), excluded = heroes().length - selected.size;
             info.textContent = "São necessários " + c.required + " personagens sem repetição. Disponíveis: " + c.available +
@@ -175,7 +180,7 @@
         C.assert(meta, "Torneio não encontrado.");
         const own = identity?.pid || "", isAdmin = !!admin && meta.ownerUid === admin.uid;
         const assignment = own ? await F.read("player", code, "assignments/" + own) : null;
-        const poolRound = meta.heroMode === "fixed" ? 1 : (assignment?.round || (meta.status === "setup" ? 1 : 0));
+        const poolRound = assignment?.poolRound || (meta.heroMode === "fixed" ? "1" : (assignment?.round || (meta.status === "setup" ? "1" : "")));
         const pool = own && poolRound && drawn[poolRound]?.[own] ?
             await F.read("player", code, "pools/" + poolRound + "/" + own) : [];
         const liveMatches = meta.elimination === "swiss" ? await F.liveMatches(code) : {};
@@ -195,6 +200,7 @@
         c.append(el("div", "t-title-row", status + " · Código " + state.code.toUpperCase()),
             help(dateText(meta.date) + " · " + (meta.mode === "bestof3" ? "Melhor de 3" : "1v1") +
                 " · " + meta.poolSize + " personagens · " + (meta.ban ? "Com banimento" : "Sem banimento")),
+            help("Semifinais: " + semiLabel(meta.semifinalFormat)),
             actions(button("Copiar convite", copyInvite), button("Voltar ao menu", menu)));
         if (isAdmin) c.append(actions(button("Painel do administrador", () => run(() => adminPanel()))));
         else c.append(actions(button("Acesso de administrador", () => adminLogin(() => openLobby(state.code)))));
@@ -369,6 +375,15 @@
             controls.append(field("Início dos confrontos", rhythm), actions(button("Salvar ritmo", () => run(async () => {
                 await F.setExecution(b.code, rhythm.value); await adminPanel();
             }))));
+            const semifinal = select(semiOptions(), b.meta.semifinalFormat || "inherit");
+            const semiRound = b.meta.semifinalRound || Object.keys(b.schedule || {}).find(r => C.roundLabel(b.meta, r) === "Semifinais");
+            const started = Object.values(b.schedule?.[semiRound] || {}).some(p => p.room && b.matches?.[p.room]?.begun);
+            const saveSemi = button("Salvar formato das semifinais", () => run(async () => {
+                await F.setSemifinalFormat(b.code, semifinal.value); await adminPanel();
+            }));
+            semifinal.disabled = saveSemi.disabled = !!started;
+            controls.append(field("Formato das semifinais", semifinal), help(started ? "A semifinal já começou." :
+                "Pode ser alterado até o início das semifinais. Se mudar a quantidade de personagens, pode ser necessário sortear novamente."), actions(saveSemi));
         }
         if (b.meta.status === "running" && !a.complete && C.managedStarts(b.meta)) {
             const pairs = Object.values(b.schedule?.[a.current] || {}).filter(p => p.room);
@@ -436,6 +451,9 @@
         const ids = analysis ? analysis.active : Object.keys(b.meta.players);
         screen("pairs", (correcting ? "Corrigir · " : "Definir · ") + C.roundLabel(b.meta, round));
         const form = el("form", "t-form"), rows = el("div", "t-stack"), data = [];
+        const markSemi = input("checkbox"); markSemi.checked = Number(b.meta.semifinalRound) === round;
+        const semiChoice = el("label", "t-check"); semiChoice.append(markSemi, el("span", "", "Esta rodada é a semifinal"));
+        const canMark = b.meta.elimination === "double" && [3, 4].includes(ids.length);
         const opts = [["", "Selecione"], ...ids.map(p => [p, name(b.meta, p) + (analysis && b.meta.elimination === "swiss" ? " · " + analysis.points[p] + " pts" : "")])];
         function add(a = "", q = "") {
             const itemBox = el("div", "t-pair-item"), row = el("div", "t-pair");
@@ -464,15 +482,16 @@
                 ? "Selecione os quatro classificados e forme as duas semifinais. Em caso de empate na última vaga, escolha quem avança."
                 : "Escolha manualmente os adversários. Cada jogador ativo deve aparecer uma vez."),
             correcting ? help("Confrontos alterados serão reiniciados e rodadas seguintes serão removidas. Os confrontos mantidos preservam seus resultados.") : help("Os confrontos serão visíveis no torneio após salvar."),
+            ...(canMark ? [semiChoice, help("Na dupla eliminação, marque apenas se esta rodada for a semifinal.")] : []),
             rows, actions(button("Adicionar confronto", () => add()), submit, button("Voltar", () => simulated ? renderSim() : run(adminPanel))));
         form.addEventListener("submit", e => { e.preventDefault(); run(async () => {
             const pairs = data.map(x => [x.left.value, x.right.value || null]);
             C.validatePairs(b.meta, analysis, pairs);
-            if (simulated) { Sim.prepare(state.sim, pairs); renderSim(); return; }
+            if (simulated) { Sim.prepare(state.sim, pairs, C.randomInt, canMark && markSemi.checked); renderSim(); return; }
             if (correcting) {
                 if (!window.confirm("Reiniciar os confrontos alterados e apagar as rodadas seguintes?")) return;
-                await F.correctPairs(b.code, round, pairs);
-            } else await F.pair(b.code, pairs);
+                await F.correctPairs(b.code, round, pairs, canMark && markSemi.checked);
+            } else await F.pair(b.code, pairs, canMark && markSemi.checked);
             await adminPanel();
         }); }); content.append(form);
     }
@@ -529,7 +548,7 @@
         content.append(c);
         if (s.meta.elimination === "swiss") content.append(standingsCard(s.meta, a.ranking));
         if (!a.finished) {
-            const r = Sim.poolRound(s, Math.max(1, round)), pools = s.pools[r] || {}, reveal = card("Personagens · " + (r === 1 && s.meta.heroMode === "fixed" ? "fixos" : "rodada " + Math.max(1, round)));
+            const r = Sim.poolRound(s, Math.max(1, round)), pools = s.pools[r] || {}, reveal = card("Personagens · " + (String(r) === "1" && s.meta.heroMode === "fixed" ? "fixos" : "rodada " + Math.max(1, round)));
             reveal.append(actions(button("Revelar todos", () => { Sim.revealAll(s); renderSim(); })));
             for (const [pid, pool] of Object.entries(pools)) {
                 const row = card(name(s.meta, pid));

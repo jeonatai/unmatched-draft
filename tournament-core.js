@@ -30,6 +30,57 @@
         return { required, available: total - excluded, maxExcluded: Math.max(0, total - required),
             valid: Number.isInteger(players) && players >= 2 && [2, 4].includes(poolSize) && total - excluded >= required };
     }
+    const semifinalFormats = ["inherit", "bestof3ban", "single4ban", "single4"];
+    function formatFor(meta, semifinal = false) {
+        const f = semifinal && meta.semifinalFormat;
+        if (f === "bestof3ban") return { mode: "bestof3", poolSize: 4, ban: true };
+        if (f === "single4ban") return { mode: "single", poolSize: 4, ban: true };
+        if (f === "single4") return { mode: "single", poolSize: 4, ban: false };
+        return { mode: meta.mode, poolSize: meta.poolSize, ban: !!meta.ban };
+    }
+    function tournamentCapacity(total, players, poolSize, excluded = 0, semifinalFormat = "inherit") {
+        const c = heroCapacity(total, players, poolSize, excluded);
+        const required = Math.max(c.required, players >= 3 && semifinalFormat !== "inherit" ? Math.min(4, players) * 4 : 0);
+        return { required, available: c.available, maxExcluded: Math.max(0, total - required),
+            valid: c.valid && c.available >= required && semifinalFormats.includes(semifinalFormat) };
+    }
+    function isSemifinal(meta, analysis, pairs, marked = false) {
+        if (meta.elimination === "swiss") return analysis?.nextStage === "semifinal";
+        const count = analysis ? analysis.active.length : Object.keys(meta.players).length;
+        const possible = [3, 4].includes(count) && pairs.length === 2;
+        return possible && (meta.elimination === "single" || marked);
+    }
+    function roundPool(meta, round, semifinal = Number(meta.semifinalRound) === Number(round)) {
+        const f = formatFor(meta, semifinal);
+        if (semifinal && f.poolSize > meta.poolSize) return "sf" + round;
+        return meta.heroMode === "fixed" ? "1" : String(round);
+    }
+    function poolNumber(key) { return Number(String(key).replace(/^sf/, "")); }
+    function preparePool(meta, round, ids, pools = {}, drawn = {}, random = randomInt) {
+        const semi = Number(meta.semifinalRound) === Number(round), key = roundPool(meta, round, semi);
+        const size = formatFor(meta, semi).poolSize, old = pools[key] || {};
+        if (key === "1") return { key, pool: pools[key], flags: drawn[key] || {} };
+        const pool = Object.fromEntries(ids.filter(id => Array.isArray(old[id]) && old[id].length === size).map(id => [id, old[id]]));
+        const missing = ids.filter(id => !pool[id]), used = new Set(Object.values(pool).flat());
+        if (key.startsWith("sf") && meta.heroMode === "fixed") {
+            for (const id of missing) {
+                const original = (pools[1]?.[id] || []).slice(0, meta.poolSize);
+                assert(original.length === meta.poolSize && original.every(h => !used.has(h)), "Personagens fixos indisponíveis.");
+                pool[id] = original; original.forEach(h => used.add(h));
+            }
+            const available = shuffle(meta.eligible.filter(h => !used.has(h)), random);
+            for (const id of missing) while (pool[id].length < size) {
+                assert(available.length, "Personagens insuficientes para a semifinal.");
+                pool[id] = [...pool[id], available.pop()];
+            }
+        } else if (missing.length) {
+            Object.assign(pool, deal({ ...meta, eligible: meta.eligible.filter(h => !used.has(h)) }, missing, random, size));
+        }
+        const flags = key.startsWith("sf") && meta.heroMode === "fixed"
+            ? Object.fromEntries(ids.filter(id => drawn[1]?.[id]).map(id => [id, true]))
+            : Object.fromEntries(ids.filter(id => old[id] && drawn[key]?.[id]).map(id => [id, true]));
+        return { key, pool, flags };
+    }
     function execution(meta) {
         return meta.roundExecution || (meta.elimination === "swiss" ? "parallel" : "sequential");
     }
@@ -57,20 +108,22 @@
         const excluded = new Set(input.excluded || []);
         assert([...excluded].every(h => allHeroes.includes(h)), "Personagem inválido.");
         const eligible = [...new Set(allHeroes)].filter(h => !excluded.has(h));
-        assert(heroCapacity(new Set(allHeroes).size, names.length, poolSize, excluded.size).valid, "Personagens insuficientes para a primeira rodada sem repetição.");
+        const semifinalFormat = input.semifinalFormat || "inherit";
+        assert(semifinalFormats.includes(semifinalFormat), "Formato de semifinal inválido.");
+        assert(tournamentCapacity(new Set(allHeroes).size, names.length, poolSize, excluded.size, semifinalFormat).valid, "Personagens insuficientes para as rodadas sem repetição.");
         const swissRounds = elimination === "swiss" ? Number(input.swissRounds) : null;
         assert(elimination !== "swiss" || (Number.isInteger(swissRounds) && swissRounds >= 1 &&
             swissRounds <= maxSwiss(names.length)), "Quantidade de rodadas suíças inválida.");
-        return { ownerUid, title, date: input.date, createdAt: now, mode, poolSize, ban, elimination,
+        return { ownerUid, title, date: input.date, createdAt: now, mode, poolSize, ban, elimination, semifinalFormat,
             heroMode: input.heroMode, roundExecution: input.roundExecution || (elimination === "swiss" ? "parallel" : "sequential"),
             swissRounds, swissPlayoffs: elimination === "swiss" && names.length >= 4, eligible, status: "setup", round: 0,
             players: Object.fromEntries(names.map((name, i) => ["p" + i, { name, generation: "1" }])) };
     }
-    function deal(meta, ids, random = randomInt) {
+    function deal(meta, ids, random = randomInt, size = meta.poolSize) {
         const pool = shuffle(meta.eligible, random);
-        assert(pool.length >= ids.length * meta.poolSize, "Personagens insuficientes para esta rodada.");
+        assert(pool.length >= ids.length * size, "Personagens insuficientes para esta rodada.");
         assert(new Set(ids).size === ids.length, "Jogadores repetidos.");
-        return Object.fromEntries(ids.map((id, i) => [id, pool.slice(i * meta.poolSize, (i + 1) * meta.poolSize)]));
+        return Object.fromEntries(ids.map((id, i) => [id, pool.slice(i * size, (i + 1) * size)]));
     }
     function matchState(spec, record = {}) {
         const { a, b, mode, ban } = spec;
@@ -119,6 +172,7 @@
     }
     function roundLabel(meta, round) {
         const n = Number(round);
+        if (n === Number(meta.semifinalRound)) return "Semifinais";
         if (meta.elimination === "swiss" && hasPlayoffs(meta)) {
             if (n === Number(meta.swissRounds) + 1) return "Semifinais";
             if (n === Number(meta.swissRounds) + 2) return "Final";
@@ -153,7 +207,7 @@
                 if (!p || !p.room || !((p.a === a && p.b === b) || (p.a === b && p.b === a))) continue;
                 const record = matches?.[p.room];
                 if (!record) continue;
-                const st = matchState({ a: p.a, b: p.b, mode: meta.mode, ban: meta.ban }, record);
+                const st = matchState(record.spec || { a: p.a, b: p.b, mode: meta.mode, ban: meta.ban }, record);
                 if (st.winner) meetings.push({ round: Number(round), winner: st.winner,
                     winnerScore: st.score[st.winner], loserScore: st.score[st.winner === a ? b : a] });
             }
@@ -178,7 +232,7 @@
                 }
                 if (swiss && current <= limit) opponents[[pair.a, pair.b].sort().join("|")] = true;
                 const record = matches[pair.room] || {};
-                const st = matchState({ a: pair.a, b: pair.b, mode: meta.mode, ban: meta.ban }, record);
+                const st = matchState(record.spec || { a: pair.a, b: pair.b, mode: meta.mode, ban: meta.ban }, record);
                 if (!st.winner) { complete = false; continue; }
                 winners[current].push(st.winner);
                 const loser = st.winner === pair.a ? pair.b : pair.a;
@@ -247,5 +301,5 @@
         if (active.length === 2) assert(pairs.length === 1 && pairs[0][1], "A final precisa de dois jogadores.");
         return true;
     }
-    return { norm, values, entries, assert, randomInt, shuffle, code, maxSwiss, heroCapacity, execution, managedStarts, startable, create, deal, matchState, choices, hasPlayoffs, roundLabel, standings, publicStandings, previousMeetings, analyze, validatePairs };
+    return { norm, values, entries, assert, randomInt, shuffle, code, maxSwiss, heroCapacity, tournamentCapacity, semifinalFormats, formatFor, isSemifinal, roundPool, poolNumber, preparePool, execution, managedStarts, startable, create, deal, matchState, choices, hasPlayoffs, roundLabel, standings, publicStandings, previousMeetings, analyze, validatePairs };
 });

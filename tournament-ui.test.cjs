@@ -26,6 +26,23 @@ function page(firebase = {}) {
     return { ids, all, find, click, window, title: () => ids["t-title"].textContent };
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
+test("criação e painel oferecem formato independente para as semifinais", async () => {
+    const heroes = Array.from({ length: 20 }, (_, i) => "H" + i);
+    const meta = C.create({ title: "Copa", date: 1000, names: ["Ana", "Bia", "Caio", "Dani"], mode: "single",
+        poolSize: 2, elimination: "single", heroMode: "round" }, "admin", heroes);
+    const bundle = { code: "abcdefgh", meta, schedule: {}, matches: {}, members: {}, drawn: {} };
+    let saved;
+    const p = page({ cleanCode: x => x, checkRules: async () => true, meta: async () => meta,
+        members: async () => ({}), drawn: async () => ({}), playerIdentity: async () => null,
+        bundle: async () => bundle, setSemifinalFormat: async (code, value) => { saved = [code, value]; } });
+    p.ids["btn-go-tournament"].emit("click"); p.click("Criar torneio"); await settle();
+    let field = p.all().find(n => n.tag === "label" && n.children[0]?.textContent === "Formato das semifinais");
+    assert(field); assert.deepEqual(field.children[1].children.map(n => n.value), ["inherit", "bestof3ban", "single4ban", "single4"]);
+    p.window.openTournamentByCode("abcdefgh"); await settle(); p.click("Painel do administrador"); await settle();
+    field = p.all().find(n => n.tag === "label" && n.children[0]?.textContent === "Formato das semifinais");
+    field.children[1].value = "single4ban"; p.click("Salvar formato das semifinais"); await settle();
+    assert.deepEqual(saved, ["abcdefgh", "single4ban"]);
+});
 test("interface do simulador permite escolher pares, revelar e iniciar juntos", async () => {
     const p = page(); p.ids["btn-go-tournament"].emit("click");
     p.click("Testar com NPCs"); await settle();

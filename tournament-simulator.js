@@ -7,7 +7,7 @@
     const log = (s, message) => { s.log.unshift(message); s.log = s.log.slice(0, 100); return message; };
     const analyze = s => C.analyze(s.meta, s.schedule, s.matches);
     const currentPairs = s => Object.values(s.schedule[analyze(s).current] || {});
-    const poolRound = (s, round) => s.meta.heroMode === "fixed" ? 1 : round;
+    const poolRound = (s, round) => C.roundPool(s.meta, round);
     function create(input, heroes) {
         const meta = C.create(input, "simulacao-local", heroes);
         return { meta, schedule: {}, matches: {}, pools: { 1: C.deal(meta, Object.keys(meta.players)) },
@@ -39,18 +39,22 @@
         }
         return solve(ids);
     }
-    function prepare(s, pairs, random = C.randomInt) {
+    function prepare(s, pairs, random = C.randomInt, markedSemifinal = false) {
         const a = analyze(s);
         C.assert(!a.current || (a.complete && !a.finished), "Conclua a rodada atual primeiro.");
         C.validatePairs(s.meta, a.current ? a : null, pairs);
         const round = a.current + 1, map = {};
-        if (round > 1 && s.meta.heroMode === "round") s.pools[round] = C.deal(s.meta, pairs.flat().filter(Boolean), random);
+        const semi = C.isSemifinal(s.meta, a.current ? a : null, pairs, markedSemifinal);
+        if (semi) s.meta.semifinalRound = round;
+        const prepared = C.preparePool(s.meta, round, pairs.flat().filter(Boolean), s.pools, s.revealed, random);
+        s.pools[prepared.key] = prepared.pool; s.revealed[prepared.key] = prepared.flags;
+        const format = C.formatFor(s.meta, semi);
         pairs.forEach(([p, q], i) => {
             if (!q) { map["m" + i] = { a: p }; return; }
             const room = "npc" + round + "m" + i;
             map["m" + i] = { a: p, b: q, room };
-            s.matches[room] = { spec: { a: p, b: q, round, poolRound: String(poolRound(s, round)),
-                mode: s.meta.mode, ban: s.meta.ban }, draft: {}, sealed: {}, started: {}, results: {} };
+            s.matches[room] = { spec: { a: p, b: q, round, poolRound: prepared.key,
+                mode: format.mode, ban: format.ban }, draft: {}, sealed: {}, started: {}, results: {} };
         });
         s.schedule[round] = map; s.meta.round = round;
         return log(s, C.roundLabel(s.meta, round) + " preparada.");
