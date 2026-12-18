@@ -10,35 +10,16 @@ const CHANGELOG = {
     title: 'Novidades da atualização',
     versions: [
         {
-            version: 'V0.9.9.7',
-            rev: 1,
-            items: [
-                { icon: '🗑', text: 'Ao Vivo permite destruir um torneio aberto com acesso de administrador, mantendo no feed os resultados publicados.' }
-            ]
-        },
-        {
-            version: 'V0.9.9.6',
-            rev: 1,
-            items: [
-                { icon: '📋', text: 'Ao definir confrontos, o torneio mostra os encontros anteriores entre os jogadores, com rodada, vencedor e placar.' }
-            ]
-        },
-        {
-            version: 'V0.9.9.5',
-            rev: 1,
-            items: [
-                { icon: '🏆', text: 'Todos os sistemas de torneio permitem confrontos simultâneos ou um por vez. O simulador aceita nome e exclusão de personagens, respeitando a quantidade disponível.' },
-                { icon: '🔑', text: 'Ao Vivo permite entrar no torneio com o nome e a senha do jogador.' },
-                { icon: '💾', text: 'Salve uma partida com código personalizado e retome o combate em outro momento.' }
-            ]
-        },
-        {
             version: 'V0.9.9.4',
-            rev: 1,
+            rev: 2, // reúne as novidades das versões 0.9.9.4 a 0.9.9.7
             items: [
-                { icon: '🏆', text: 'O suíço classifica os quatro melhores para as semifinais e a final. O administrador decide empates na última vaga e define os confrontos.' },
-                { icon: '📊', text: 'Classificação por pontos e confrontos simultâneos no painel do torneio e em Ao Vivo.' },
-                { icon: '🧪', text: 'O simulador permite definir os pares, revelar e escolher personagens e registrar cada vitória.' }
+                { icon: '🏆', text: 'O suíço classifica os quatro melhores para as semifinais e a final. O administrador define os confrontos e decide empates na última vaga.' },
+                { icon: '📊', text: 'A classificação usa pontos. Em todos os sistemas, o administrador escolhe confrontos simultâneos ou um por vez.' },
+                { icon: '🧪', text: 'O simulador permite definir pares, revelar e escolher personagens e registrar vitórias. Também aceita nome e exclusões dentro do limite disponível.' },
+                { icon: '📋', text: 'Ao definir confrontos, veja se os jogadores já se enfrentaram, com rodada, vencedor e placar.' },
+                { icon: '🔑', text: 'Entre no torneio pelo Ao Vivo com o nome e a senha do jogador.' },
+                { icon: '🗑', text: 'Destrua um torneio aberto pelo Ao Vivo com a conta que o criou. Os resultados publicados permanecem no feed.' },
+                { icon: '💾', text: 'Salve uma partida comum com código personalizado e retome o combate em outro momento.' }
             ]
         },
         {
