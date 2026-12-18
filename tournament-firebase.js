@@ -47,10 +47,17 @@
         });
         return a._tournamentReady;
     }
+    async function sessionPersistence(a) {
+        try { await a.setPersistence(firebase.auth.Auth.Persistence.SESSION); }
+        catch (e) {
+            if (e.code !== "auth/unsupported-persistence-type") throw e;
+            await a.setPersistence(firebase.auth.Auth.Persistence.NONE);
+        }
+    }
     async function adminLogin(email, password) {
         await checkRules();
         const a = auth("admin");
-        await a.setPersistence(firebase.auth.Auth.Persistence.SESSION);
+        await sessionPersistence(a);
         const user = (await a.signInWithEmailAndPassword(String(email).trim(), password)).user;
         const allowed = (await db("admin").ref("tournamentAdminsV2/" + user.uid).get()).val();
         if (allowed !== true) { await a.signOut(); throw Error("Esta conta não está autorizada a administrar torneios."); }
@@ -69,7 +76,7 @@
         Core.assert(p && password.length >= 8, "Escolha um jogador e use uma senha de pelo menos 8 caracteres.");
         const email = pid + "." + p.generation + "." + code + "@tournament.unmatched.example";
         const a = auth("player");
-        await a.setPersistence(firebase.auth.Auth.Persistence.SESSION);
+        await sessionPersistence(a);
         const existing = await read("player", code, "members/" + pid);
         let credential;
         if (existing) credential = await a.signInWithEmailAndPassword(email, password);
