@@ -31,5 +31,5 @@ jobs:
         run: npm install --no-save firebase-tools@13.35.1 firebase@10.14.1 @firebase/rules-unit-testing@3.0.3
       - name: Test tournament logic and rule generation
         run: node --test tournament-core.test.cjs tournament-rules.test.cjs changelog.test.js
-      - name: Test rules in the Realtime Database emulator
-        run: npx firebase emulators:exec --config firebase.tournament.test.json --only database --project demo-tournament "node --test tournament-firebase.integration.test.cjs"
+      - name: Test rules and tournament service in Firebase emulators
+        run: npx firebase emulators:exec --config firebase.tournament.test.json --only database,auth --project demo-tournament "node --test tournament-firebase.integration.test.cjs tournament-service.integration.test.cjs"
