@@ -58,7 +58,17 @@ test("cria, sorteia, joga, publica e corrige um 1v1 com duas contas", async () =
     assert.equal((await F.playerAction(code, "p0", "choose", v.action.heroes[0])).warning, "");
     await login("p1");
     v = await F.openPlayer(code, "p1");
-    assert.equal((await F.playerAction(code, "p1", "choose", v.action.heroes[0])).warning, "");
+    const selected = await F.playerAction(code, "p1", "choose", v.action.heroes[0]);
+    if (selected.warning) {
+        const ref = apps[1].database().ref("tournamentLiveV2/" + code + "/" + selected.record.spec.liveId);
+        const picks = selected.record.sealed[selected.state.fightNo];
+        const fields = { state: selected.state.phase, fightNo: selected.state.fightNo, scoreA: selected.state.score.p0,
+            scoreB: selected.state.score.p1, startedAt: selected.state.startedAt, heroA: picks.p0, heroB: picks.p1 };
+        for (const [key, value] of Object.entries(fields)) {
+            try { await ref.child(key).set(value); } catch (e) { console.error("Campo recusado:", key, e.code); }
+        }
+    }
+    assert.equal(selected.warning, "");
     v = await F.openPlayer(code, "p1");
     assert.equal(v.state.phase, "playing");
     v = await F.playerAction(code, "p1", "report", "p0");
