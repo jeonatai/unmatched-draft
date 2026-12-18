@@ -73,7 +73,7 @@
     async function playerLogin(raw, pid, password) {
         await checkRules();
         const code = cleanCode(raw), meta = await read("player", code, "meta"), p = meta?.players?.[pid];
-        Core.assert(p && password.length >= 8, "Escolha um jogador e use uma senha de pelo menos 8 caracteres.");
+        Core.assert(meta?.status !== "deleted" && p && password.length >= 8, "Escolha um jogador e use uma senha de pelo menos 8 caracteres.");
         const email = pid + "." + p.generation + "." + code + "@tournament.unmatched.example";
         const a = auth("player");
         await sessionPersistence(a);
@@ -140,7 +140,8 @@
     }
     async function bundle(raw) {
         const code = cleanCode(raw), b = await read("admin", code);
-        Core.assert(b?.meta && b.meta.ownerUid === auth("admin").currentUser?.uid, "Acesso de administrador necessário.");
+        Core.assert(b?.meta && b.meta.status !== "deleted", "Torneio não encontrado.");
+        Core.assert(b.meta.ownerUid === auth("admin").currentUser?.uid, "Acesso de administrador necessário.");
         return { code, ...b };
     }
     function snapshotMatches(b) { return b.matches || {}; }
@@ -205,6 +206,7 @@
     }
     async function playerMatch(raw, pid, retry = 0) {
         const code = cleanCode(raw), meta = await read("player", code, "meta");
+        Core.assert(meta && meta.status !== "deleted", "Torneio não encontrado.");
         const assignment = await read("player", code, "assignments/" + pid);
         if (!assignment?.room) return { code, meta, assignment, record: null };
         const room = assignment.room, prefix = "matches/" + room + "/";
@@ -370,7 +372,10 @@
             Core.assert(allowed === true, "Esta conta não está autorizada a administrar torneios.");
             const meta = (await database.ref(path(code) + "/meta").get()).val();
             Core.assert(meta && ["setup", "running"].includes(meta.status), "O torneio não está mais aberto.");
-            await database.ref().update({ [path(code)]: null, ["tournamentIndexV2/" + code]: null,
+            Core.assert(meta.ownerUid === user.uid, "Use a conta administradora que criou este torneio.");
+            // Mantém os dados mínimos de autoria exigidos pelas regras dos resultados já publicados.
+            const marker = { ownerUid: meta.ownerUid, revision: meta.revision + 1, players: meta.players, status: "deleted" };
+            await database.ref().update({ [path(code)]: { meta: marker }, ["tournamentIndexV2/" + code]: null,
                 ["tournamentLiveV2/" + code]: null });
         } finally { await a.signOut().catch(() => {}); }
     }
@@ -519,10 +524,10 @@
         adminLogout: () => auth("admin").signOut(), playerLogout: () => auth("player").signOut(),
         liveMatches: async raw => (await db("player").ref("tournamentLiveV2/" + cleanCode(raw)).get()).val() || {},
         list: async () => { await checkRules(); return (await db("player").ref("tournamentIndexV2").get()).val() || {}; },
-        live: async raw => { const code = cleanCode(raw); return { meta: await read("player", code, "meta"),
+        live: async raw => { const code = cleanCode(raw); return { meta: await root.TournamentFirebase.meta(code),
             matches: (await db("player").ref("tournamentLiveV2/" + code).get()).val() || {},
             drawn: await read("player", code, "drawn") || {} }; },
-        meta: async raw => read("player", cleanCode(raw), "meta"),
+        meta: async raw => { const meta = await read("player", cleanCode(raw), "meta"); return meta?.status === "deleted" ? null : meta; },
         members: async raw => await read("player", cleanCode(raw), "members") || {},
         drawn: async raw => await read("player", cleanCode(raw), "drawn") || {}
     };

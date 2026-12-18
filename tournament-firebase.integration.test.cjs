@@ -45,26 +45,6 @@ test("somente o dono lê a sala completa, jogadores leem seus personagens", asyn
     await assertFails(get(stranger, base + "/schedule"));
     await assertFails(set(a, base + "/meta/status", "finished"));
 });
-
-test("outro administrador pode destruir a sala aberta sem apagar o feed", async () => {
-    const postId = "tv2_abcdef23_room1_1", index = "tournamentIndexV2/" + code, live = "tournamentLiveV2/" + code;
-    await env.withSecurityRulesDisabled(async ctx => {
-        const d = ctx.database().ref();
-        await d.update({ "tournamentAdminsV2/admin2": true, [index]: { status: "running" },
-            ["posts/" + postId]: { tournament: { key: code }, participants: [{ name: "Ana" }] } });
-    });
-    const otherAdmin = db("admin2", "admin2@example.org"), player = db("u0");
-    const changes = { [base]: null, [index]: null, [live]: null };
-    await assertFails(player.ref().update(changes));
-    await assertFails(set(otherAdmin, base + "/meta/status", "finished"));
-    await assertSucceeds(otherAdmin.ref().update(changes));
-    assert.equal((await get(otherAdmin, base + "/meta")).val(), null);
-    assert.equal((await get(otherAdmin, index)).val(), null);
-    assert.equal((await get(otherAdmin, live)).val(), null);
-    assert((await get(otherAdmin, "posts/" + postId)).exists());
-    await assertFails(set(player, "posts/" + postId, null));
-    await assertSucceeds(set(otherAdmin, "posts/" + postId, null));
-});
 test("cadastro verifica identidade e impede tomar o nome de outra pessoa", async () => {
     await env.withSecurityRulesDisabled(ctx => ctx.database().ref(base + "/members/p0").remove());
     await env.withSecurityRulesDisabled(ctx => ctx.database().ref(base + "/uids/u0").remove());
