@@ -1,0 +1,61 @@
+
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configuração dos torneios</title>
+<style>
+body{font:16px system-ui,sans-serif;background:#191b21;color:#f1f2f6;max-width:850px;margin:24px auto;padding:0 16px}
+h1{font-size:1.8rem}p,small{color:#bcc6d4;line-height:1.5}
+label{display:block;margin:14px 0 6px;font-weight:650}
+textarea,input{box-sizing:border-box;width:100%;background:#22262f;color:#f1f2f6;border:1px solid #465165;border-radius:8px;padding:10px;font:14px ui-monospace,monospace}
+textarea{min-height:190px}button,a{color:#fff}button{background:#303947;border:1px solid #506074;border-radius:8px;padding:10px 14px;cursor:pointer;margin:8px 4px 8px 0}
+#status{color:#ffc857;white-space:pre-wrap}.warn{border-left:3px solid #ff596b;padding-left:12px}
+</style>
+</head>
+<body>
+<h1>Configurar torneios no Firebase</h1>
+<p>Esta página prepara as regras no seu navegador. Ela não envia o conteúdo preenchido ao Firebase ou ao GitHub.</p>
+<p class="warn">Faça uma cópia das regras atuais no Console Firebase antes de publicar qualquer alteração. Revise também as pastas antigas e teste o site depois da mudança.</p>
+<ol>
+<li>No Console Firebase, abra Realtime Database → Regras e copie o conteúdo atual.</li>
+<li>Cole abaixo. Se houver acesso na raiz, confira a lista de pastas antigas. Acrescente qualquer pasta do site que esteja faltando.</li>
+<li>Gere e copie o resultado para o editor de regras do Firebase. Revise antes de publicar.</li>
+</ol>
+<label for="original">Regras atuais</label>
+<textarea id="original" spellcheck="false" placeholder='{"rules": ...}'></textarea>
+<label for="legacy">Pastas antigas do site</label>
+<input id="legacy" spellcheck="false">
+<small>Separe por vírgulas. Use as pastas existentes no seu banco. As sugestões cobrem os caminhos conhecidos do site.</small>
+<button id="generate" type="button">Gerar regras</button>
+<button id="copy" type="button">Copiar resultado</button>
+<p id="status" role="status"></p>
+<label for="result">Regras unificadas</label>
+<textarea id="result" spellcheck="false"></textarea>
+<p>Depois, ative E-mail/senha em Authentication, crie a conta do administrador e autorize seu UID conforme as instruções em TORNEIOS-LEIA-ME.md.</p>
+<script src="tournament-rules-merge.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+$("legacy").value = TournamentRulesMerge.legacy.join(", ");
+let fragment;
+fetch("firebase-tournament-rules.fragment.json").then(r => { if (!r.ok) throw Error("Falha ao carregar as regras."); return r.json(); })
+    .then(v => { fragment = v; }).catch(e => { $("status").textContent = e.message; });
+$("generate").onclick = () => {
+    try {
+        if (!fragment) throw Error("As regras ainda não foram carregadas. Abra esta página pelo site publicado.");
+        const existing = TournamentRulesMerge.parse($("original").value);
+        const keys = $("legacy").value.split(",").map(x => x.trim()).filter(Boolean);
+        const output = TournamentRulesMerge.merge(existing, fragment, keys);
+        $("result").value = JSON.stringify(output, null, 2);
+        $("status").textContent = "Regras geradas. Confira as pastas e guarde a cópia original antes de publicar.";
+    } catch (e) { $("result").value = ""; $("status").textContent = "Não foi possível gerar: " + e.message; }
+};
+$("copy").onclick = async () => {
+    if (!$("result").value) return;
+    try { await navigator.clipboard.writeText($("result").value); $("status").textContent = "Copiado."; }
+    catch (_) { $("result").focus(); $("result").select(); $("status").textContent = "Selecione e copie o texto."; }
+};
+</script>
+</body>
+</html>

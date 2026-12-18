@@ -65,3 +65,12 @@ textarea.t-input { min-height: 100px; resize: vertical; }
 @media (max-width: 600px) {
   .home-tools-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.t-check { display: flex; align-items: center; gap: 8px; color: #dce4ef; font-size: 14px; }
+.t-check input, .t-hero-label input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: #2ecc71; }
+.t-pair { grid-template-columns: minmax(0,1fr) auto minmax(0,1fr) auto; }
+@media (max-width: 520px) {
+  .t-pair { grid-template-columns: minmax(0,1fr) auto; }
+  .t-pair select:last-of-type { grid-column: 1 / -1; }
+  .t-pair button { grid-column: 1 / -1; }
+}

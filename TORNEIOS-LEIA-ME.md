@@ -1,67 +1,53 @@
-# Torneios do Unmatched Draft
 
-## Como funciona
+# Torneios no Firebase
 
-- Na página inicial, **Criar torneio** abre o formulário com nome, data e horário, formato, lista de jogadores, personagens disponíveis e senha do administrador.
-- A sala recebe um código e um link. Cada jogador escolhe o próprio nome e cria uma senha de pelo menos oito caracteres no primeiro acesso. Nas próximas entradas, usa a senha cadastrada. O administrador pode redefini-la.
-- Escolha personagens fixos até o fim ou novo sorteio a cada rodada. No formato 1v1 são dois personagens por jogador. Na Melhor de 3 são quatro por jogador, com etapas de salvar, banir e escolher. Não há repetição entre participantes da mesma rodada. Um novo sorteio pode repetir personagens de rodadas anteriores.
-- O criador administra as chaves da primeira rodada e inicia o torneio depois que todos tenham registrado a senha e feito o sorteio. O administrador também pode participar como jogador. As folgas são definidas pelo administrador. Os vencedores avançam nas eliminatórias e sorteiam novamente quando essa opção estiver ativa.
-- Cada confronto aparece dentro da sala do torneio. Os participantes iniciam o combate, escolhem seus personagens e registram o vencedor. Na Melhor de 3, vence quem ganhar dois combates. O botão **Ao vivo** mostra o andamento, placar e cronômetro.
-- Cada combate finalizado gera um registro no feed e atualiza os contadores dos heróis. O ranking dos jogadores usa os registros do feed. A publicação é feita no servidor, com proteção contra duplicação em novas tentativas.
-- O administrador pode cancelar um torneio. Ele sai da lista ao vivo e os combates já registrados permanecem no feed.
-- Em **Corrigir torneio**, o administrador pode reorganizar confrontos de uma rodada, corrigir o vencedor ou o tempo de cada combate, inclusive após a final. Alterar o vencedor pode desfazer as rodadas posteriores. Confrontos alterados precisam ser iniciados novamente. O feed e as estatísticas são atualizados pelo servidor. O sistema pede confirmação antes de salvar.
-- Também é possível reiniciar um confronto específico e reabrir um torneio cancelado por engano.
-- O lápis de uma partida de torneio no feed abre o torneio para que a correção mantenha os resultados e a classificação sincronizados. Use o link ou o código original para acessar torneios finalizados.
-- Na criação, escolha eliminação normal ou dupla. Na dupla, uma derrota leva o jogador ao grupo com uma derrota e a segunda o elimina. O administrador define cada rodada entre jogadores com o mesmo número de derrotas. As folgas são escolhidas pelo administrador. Na final, se o invicto perder, acontece uma segunda final. Na Melhor de 3, uma derrota para a eliminação corresponde à derrota na série.
-- A senha de administrador é obrigatória para criar. Escolha a quantidade e informe os nomes dos participantes. O site não sorteia adversários. Em cada rodada, o administrador adiciona manualmente os confrontos e as folgas conforme seu chaveamento externo.
-- No sistema suíço, escolha a quantidade de rodadas. Para 11 jogadores, a sugestão inicial é de 5 rodadas, com 5 duelos e 1 folga por rodada. Vitória e folga valem 1 ponto, derrota vale 0. O administrador define os pares usando a pontuação exibida. O sistema impede reencontros e prioriza pontuações próximas e folgas para quem ainda não recebeu uma. Empates na classificação permanecem empatados. Na Melhor de 3, a série vale 1 ponto. A folga não gera uma partida no feed.
-- O painel **Ao vivo** mostra quem já sorteou, quem aguarda entrada ou sorteio e o estado dos confrontos. Os personagens de cada jogador permanecem privados até a revelação do combate.
+Os torneios usam Firebase Authentication e Realtime Database. Não é necessário manter um servidor próprio. A configuração inicial abaixo é necessária antes de criar o primeiro torneio.
 
-## Antes de publicar
+## Configuração inicial
 
-O site continua podendo ficar no GitHub Pages. O torneio exige também **Cloud Functions e Cloud Firestore** no mesmo projeto Firebase usado pelo site. A pasta `tournament-backend` contém esse servidor. O ZIP não instala nem publica o servidor automaticamente.
+1. Abra o Console Firebase do projeto usado em firebase-config.js.
+2. Em Authentication → Sign-in method, ative **E-mail/senha**.
+3. Em Authentication → Users, adicione a conta que será administradora. Escolha uma senha forte e copie o UID dessa conta.
+4. Em Realtime Database → Dados, crie o caminho tournamentAdminsV2/UID, substituindo UID pelo identificador copiado. O valor deve ser o booleano true.
+5. Em Realtime Database → Regras, copie e guarde as regras atuais. Abra tournament-setup.html pelo site publicado, cole as regras e confira a lista de pastas antigas. Acrescente as que existirem no seu banco e estiverem faltando.
+6. Clique em Gerar regras, copie o resultado para o editor do Firebase e revise antes de publicar. Preserve a cópia anterior. Se a página apontar regras conflitantes, revise-as no Console antes de continuar.
 
-O Firebase exige o plano Blaze para publicar Cloud Functions. Podem ocorrer cobranças conforme o uso. Configure alertas de orçamento e confira o painel do projeto. Consulte [a configuração oficial](https://firebase.google.com/docs/functions/get-started) e [o guia de segredos](https://firebase.google.com/docs/functions/config-env).
+O arquivo firebase-tournament-rules.fragment.json contém somente as regras novas. Publicá-lo sozinho substituiria as regras antigas do site. A página de configuração mescla as regras e mantém o texto preenchido no navegador.
 
-**Atenção à senha do site.** A versão atual guarda a senha de administrador no JavaScript público. Qualquer visitante pode descobri-la. O servidor dos torneios aceita a mesma senha porque esse foi o comportamento solicitado, portanto essa senha não oferece proteção forte enquanto continuar pública. Para proteger a administração, migre também as verificações antigas para o servidor e troque a senha. Nunca coloque os segredos do servidor no GitHub.
+Se as regras antigas permitiam leitura ou escrita na raiz, a página transfere essas permissões às pastas antigas informadas. Verifique a lista completa de pastas usadas pelo site. Isso mantém o funcionamento anterior e permite que as áreas privadas do torneio tenham regras próprias. As permissões antigas continuam com o mesmo nível de acesso.
 
-## Configuração no Windows
+Depois de publicar as regras, confira o site e faça um torneio pequeno com duas contas em dispositivos diferentes. Verifique também as salas normais, o feed e os comentários. Se o site usar regras específicas para heroStats ou posts, elas precisam permitir as operações que o site já realizava. O painel do torneio avisa quando a publicação de resultados estiver pendente.
 
-1. No Console Firebase, abra o projeto `unmatched-draft`. Confira se ele é o projeto indicado em `firebase-config.js`. Ative o plano Blaze e crie um banco **Cloud Firestore** em modo de produção, se ainda não existir. O código usa a região `us-central1`. Se o Firestore já existir, confira a compatibilidade da localização com os gatilhos de funções.
-2. Instale o Node.js 22 e o Firebase CLI. Abra o PowerShell na pasta `tournament-backend` e execute os comandos abaixo.
+## Uso
 
-```powershell
-npm install -g firebase-tools
-firebase login
-npm --prefix .\functions install
-npm --prefix .\functions test
-```
+Abra Torneio → Criar torneio e entre com o e-mail e a senha da conta administradora autorizada. A senha do administrador do torneio é validada pelo Firebase Authentication. A senha antiga do site está no código público e não é uma proteção segura para os dados privados do torneio.
 
-3. Cadastre os dois segredos. No primeiro, informe a senha de administrador usada no site. No segundo, informe uma sequência aleatória de pelo menos 24 caracteres. Para gerar uma sequência, execute `node -e "process.stdout.write(require('node:crypto').randomBytes(48).toString('base64url'))"` e copie o resultado para a solicitação do Firebase. Guarde esse segredo em local privado e mantenha-o estável para que as senhas dos jogadores continuem funcionando.
+Escolha os participantes, a data, os personagens disponíveis e o formato. No 1v1 com quatro personagens, cada jogador escolhe um. Se ativar o banimento, cada jogador salva um personagem e bane um personagem do adversário. No Melhor de 3 com banimento, cada jogador salva e escolhe um segundo personagem. Um herói que venceu um combate não pode ser usado novamente na mesma série.
 
-```powershell
-firebase functions:secrets:set TOURNAMENT_ADMIN_PASSWORD --project unmatched-draft
-firebase functions:secrets:set TOURNAMENT_PASSWORD_PEPPER --project unmatched-draft
-```
+O administrador define os confrontos manualmente, inicia o torneio e acompanha os códigos internos dos confrontos. Os participantes entram pelo código do torneio, escolhem seu nome e cadastram uma senha na primeira vez. Quem cadastrar primeiro fica associado àquele nome. Compartilhe o código apenas com o grupo e oriente cada pessoa a cadastrar seu nome. O administrador pode redefinir o acesso de um jogador.
 
-4. Confira as regras do **Cloud Firestore**. Os caminhos `tournamentPrivate`, `tournamentSessions`, `tournamentOutbox` e `tournamentRateLimits` devem estar inacessíveis diretamente aos clientes. As funções usam o Admin SDK. Em um Firestore novo, as regras de produção bloqueiam o acesso direto. O arquivo `firestore.rules.example` é um exemplo que bloqueia todo o banco. Se o Firestore já atende outros recursos, preserve as regras existentes e verifique se nenhuma regra ampla permite acesso a esses caminhos. Não publique o exemplo sobre regras existentes sem revisá-las.
-5. Publique as funções a partir de `tournament-backend`.
+O sorteio é preparado com aleatoriedade do navegador e salvo no banco em áreas privadas de cada participante. Cada jogador revela seus próprios personagens uma vez. Os personagens não se repetem na rodada. É preciso haver personagens suficientes para todos os participantes e o tamanho escolhido. Com personagens fixos, o sorteio inicial permanece até o fim.
 
-```powershell
-firebase deploy --only functions:tournaments --project unmatched-draft
-```
+Na dupla eliminação, o administrador organiza as rodadas com base nas derrotas. No suíço, a folga vale um ponto, não conta como derrota e os confrontos não se repetem. As rodadas são montadas pelo administrador. Empates na pontuação permanecem empatados.
 
-6. Envie os arquivos do site para o GitHub Pages, incluindo `tournaments.js`, `tournaments.css`, as alterações em `index.html` e o restante da versão. A pasta `tournament-backend` pode ficar no repositório para manutenção. O botão de torneio chama a função no projeto indicado por `firebase-config.js`.
-7. Crie um torneio de teste com duas contas em navegadores diferentes. Confira o retorno à sala, o sorteio, o placar e a publicação no feed. O botão **Reenviar resultados pendentes** permite ao administrador tentar novamente uma publicação que falhou.
+O painel permite corrigir confrontos e resultados. Alterar um confronto reinicia aquele confronto e remove rodadas posteriores. Alterar um vencedor pode invalidar combates e rodadas posteriores. Confira o aviso antes de confirmar. Cada combate concluído gera um registro 1v1 no feed. Use Reenviar resultados ao feed se uma publicação ficar pendente.
 
-Se aparecer erro de permissão no servidor, confira as permissões da conta de serviço das funções para ler e gravar no Firestore e no Realtime Database. O endereço padrão do Realtime Database é `https://unmatched-draft-default-rtdb.firebaseio.com`. Se o projeto usar outro endereço, configure `TOURNAMENT_RTDB_URL` no ambiente das funções antes de publicar.
+Ao vivo mostra os torneios abertos, quem já sorteou e a situação dos confrontos. O botão Testar com NPCs exige acesso de administrador e roda uma simulação local, sem criar partidas reais ou alterar o feed.
 
 ## Observações
 
-- A data é informativa. O administrador inicia o torneio manualmente.
-- A primeira rodada exige dois personagens diferentes por jogador em 1v1 ou quatro na Melhor de 3. Com os 63 personagens atuais, o limite é de 31 ou 15 jogadores, respectivamente, antes de excluir personagens.
-- Ao criar o torneio, guarde a chave privada exibida. Para entrar como administrador em outro dispositivo, informe a senha do site e essa chave. Enquanto houver uma sessão de administrador ativa, é possível gerar uma nova chave e invalidar a anterior.
-- Os confrontos são salas internas do torneio, compartilhadas na mesma página. Eles não criam códigos independentes de sala.
-- O primeiro acesso a um nome permite criar sua senha. Combine previamente quem fará cada cadastro para evitar que alguém reserve o nome de outra pessoa. O administrador pode redefinir uma senha cadastrada.
-- As sessões expiram após sete dias. O jogador pode entrar novamente com a senha. Os dados do torneio permanecem no servidor.
-- As funções foram verificadas com testes locais do motor e da API simulada. A publicação e a integração com o Firebase real ainda precisam ser validadas no projeto.
+As senhas dos participantes ficam no Firebase Authentication. O banco de dados armazena identificadores de conta e configurações do torneio. Não coloque senhas em arquivos JSON, no repositório ou nos dados do torneio.
+
+A conta de cada participante usa um identificador interno do torneio. Não há recuperação por e-mail para essas contas. O administrador pode redefinir o acesso pelo painel.
+
+O plano gratuito do Firebase tem limites de uso. Confira as cotas do projeto no Console. Esta implementação não usa Cloud Functions.
+
+Os resultados são informados pelos próprios jogadores. Para um grupo de confiança, o administrador pode corrigir erros pelo painel. O site estático não oferece arbitragem independente.
+
+## Alternativa local para as regras
+
+Com Node.js instalado, salve as regras atuais em regras-atuais.json e execute:
+
+    node merge-tournament-rules.cjs regras-atuais.json regras-unificadas.json --legacy-open=rooms,roomPresence,posts,heroStats,heroStatsBackup,migrations,nameClaims,cafePicks,teamPicks,playerRankingHidden
+
+Ajuste a lista às pastas reais do banco e publique o conteúdo do arquivo gerado em Realtime Database → Regras após revisar. O comando não se conecta ao Firebase.

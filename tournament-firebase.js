@@ -1,0 +1,461 @@
+/* Acesso ao Firebase Auth e Realtime Database. Nenhuma senha é gravada no banco. */
+(function (root) {
+    "use strict";
+    const Core = root.TournamentCore;
+    const TIMESTAMP = () => firebase.database.ServerValue.TIMESTAMP;
+    let apps, checked;
+    function setup() {
+        if (apps) return apps;
+        if (typeof firebase === "undefined" || !firebase.auth || typeof firebaseConfig === "undefined") {
+            throw Error("O Firebase Authentication não foi carregado.");
+        }
+        const get = name => {
+            try { return firebase.app(name); } catch (_) { return firebase.initializeApp(firebaseConfig, name); }
+        };
+        const admin = get("tournament-admin-v2"), player = get("tournament-player-v2"), probe = get("tournament-probe-v2");
+        apps = { admin, player, probe };
+        return apps;
+    }
+    const db = role => setup()[role].database();
+    const auth = role => setup()[role].auth();
+    const path = code => "tournamentsV2/" + code;
+    const ref = (role, code, sub = "") => db(role).ref(path(code) + (sub ? "/" + sub : ""));
+    const read = async (role, code, sub = "") => (await ref(role, code, sub).get()).val();
+    const update = (role, changes) => db(role).ref().update(changes);
+    const permission = e => /permission.?denied/i.test(String(e?.code || "") + " " + String(e?.message || ""));
+    const cleanCode = raw => {
+        const code = String(raw || "").trim().toLowerCase();
+        Core.assert(/^[a-z2-9]{8}$/.test(code), "Informe um código de torneio de 8 caracteres.");
+        return code;
+    };
+    async function checkRules() {
+        if (!checked) checked = (async () => {
+            const probe = db("probe").ref("tournamentsV2/__security_probe__/schedule");
+            let readDenied = false, writeDenied = false;
+            try { await probe.get(); } catch (e) { if (permission(e)) readDenied = true; else throw e; }
+            try { await probe.set(true); await probe.remove(); }
+            catch (e) { if (permission(e)) writeDenied = true; else throw e; }
+            Core.assert(readDenied && writeDenied, "As regras de segurança dos torneios ainda não estão protegidas. Configure as regras do Firebase antes de continuar.");
+        })().catch(e => { checked = null; throw e; });
+        return checked;
+    }
+    async function authReady(role) {
+        const a = auth(role);
+        if (a._tournamentReady) return a._tournamentReady;
+        a._tournamentReady = new Promise((resolve, reject) => {
+            const off = a.onAuthStateChanged(user => { off(); resolve(user); }, reject);
+        });
+        return a._tournamentReady;
+    }
+    async function sessionPersistence(a) {
+        try { await a.setPersistence(firebase.auth.Auth.Persistence.SESSION); }
+        catch (e) {
+            if (e.code !== "auth/unsupported-persistence-type") throw e;
+            await a.setPersistence(firebase.auth.Auth.Persistence.NONE);
+        }
+    }
+    async function adminLogin(email, password) {
+        await checkRules();
+        const a = auth("admin");
+        await sessionPersistence(a);
+        const user = (await a.signInWithEmailAndPassword(String(email).trim(), password)).user;
+        const allowed = (await db("admin").ref("tournamentAdminsV2/" + user.uid).get()).val();
+        if (allowed !== true) { await a.signOut(); throw Error("Esta conta não está autorizada a administrar torneios."); }
+        return user;
+    }
+    async function adminUser() {
+        await authReady("admin");
+        const user = auth("admin").currentUser;
+        if (!user) return null;
+        try { return (await db("admin").ref("tournamentAdminsV2/" + user.uid).get()).val() === true ? user : null; }
+        catch (_) { return null; }
+    }
+    async function playerLogin(raw, pid, password) {
+        await checkRules();
+        const code = cleanCode(raw), meta = await read("player", code, "meta"), p = meta?.players?.[pid];
+        Core.assert(p && password.length >= 8, "Escolha um jogador e use uma senha de pelo menos 8 caracteres.");
+        const email = pid + "." + p.generation + "." + code + "@tournament.unmatched.example";
+        const a = auth("player");
+        await sessionPersistence(a);
+        const existing = await read("player", code, "members/" + pid);
+        let credential;
+        if (existing) credential = await a.signInWithEmailAndPassword(email, password);
+        else {
+            try { credential = await a.createUserWithEmailAndPassword(email, password); }
+            catch (e) {
+                if (e.code !== "auth/email-already-in-use") throw e;
+                credential = await a.signInWithEmailAndPassword(email, password);
+            }
+        }
+        const uid = credential.user.uid;
+        if (existing === uid) return { code, pid, uid };
+        if (existing) { await a.signOut(); throw Error("Este nome já está associado a outra conta."); }
+        try {
+            await update("player", {
+                [path(code) + "/members/" + pid]: uid,
+                [path(code) + "/uids/" + uid]: pid
+            });
+        } catch (e) {
+            const bound = await read("player", code, "members/" + pid);
+            if (bound !== uid) { await a.signOut(); throw e; }
+        }
+        return { code, pid, uid };
+    }
+    async function playerIdentity(raw) {
+        const code = cleanCode(raw);
+        await authReady("player");
+        const user = auth("player").currentUser;
+        if (!user) return null;
+        try {
+            const pid = await read("player", code, "uids/" + user.uid);
+            return pid && await read("player", code, "members/" + pid) === user.uid ? { code, pid, uid: user.uid } : null;
+        } catch (_) { return null; }
+    }
+    async function create(input, heroes) {
+        await checkRules();
+        const user = await adminUser(); Core.assert(user, "Entre como administrador.");
+        let code, meta, reserved = false;
+        for (let attempt = 0; attempt < 8 && !reserved; attempt++) {
+            code = Core.code(); meta = Core.create(input, user.uid, heroes);
+            meta.revision = 1;
+            const tx = await ref("admin", code, "meta").transaction(old => old ? undefined : meta);
+            reserved = tx.committed;
+        }
+        Core.assert(reserved, "Não foi possível reservar um código. Tente novamente.");
+        const pools = Core.deal(meta, Object.keys(meta.players));
+        try {
+            await update("admin", {
+                [path(code) + "/pools/1"]: pools,
+                ["tournamentIndexV2/" + code]: summary(code, meta)
+            });
+        } catch (e) {
+            await ref("admin", code, "meta").update({ status: "cancelled", revision: 2 }).catch(() => {});
+            throw Error("A sala " + code.toUpperCase() + " foi reservada, mas não pôde ser preparada. Confira as regras do Firebase.");
+        }
+        return code;
+    }
+    function summary(code, meta) {
+        return { code, title: meta.title, date: meta.date, mode: meta.mode, poolSize: meta.poolSize,
+            ban: meta.ban, elimination: meta.elimination, status: meta.status, round: meta.round };
+    }
+    async function bundle(raw) {
+        const code = cleanCode(raw), b = await read("admin", code);
+        Core.assert(b?.meta && b.meta.ownerUid === auth("admin").currentUser?.uid, "Acesso de administrador necessário.");
+        return { code, ...b };
+    }
+    function snapshotMatches(b) { return b.matches || {}; }
+    function postId(code, room, n) { return "tv2_" + code + "_" + room + "_" + n; }
+    function makePost(code, meta, room, record, n) {
+        const spec = record.spec, r = record.results?.[n], heroes = record.sealed?.[n];
+        if (!r || !heroes || ![spec.a, spec.b].every(p => heroes[p])) return null;
+        const durationMs = Number.isFinite(r.durationMs) ? r.durationMs : Math.max(0, r.endedAt - record.started[n]);
+        const names = meta.players;
+        return { mode: "single", timestamp: r.endedAt, durationMs,
+            tournament: { code: code.toUpperCase(), key: code, room, title: meta.title, round: spec.round, fight: String(n) },
+            participants: [spec.a, spec.b].map((p, i) => ({ name: names[p].name, hero: heroes[p], colorClass: "player-" + (i + 1), won: r.winner === p })),
+            combats: [{ round: 1, p1Hero: heroes[spec.a], p2Hero: heroes[spec.b], winnerName: names[r.winner].name, durationMs }] };
+    }
+    function heroKey(name) { return btoa(unescape(encodeURIComponent(name))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, ""); }
+    async function heroContribution(role, eventId, name, contribution) {
+        const key = heroKey(name);
+        await db(role).ref("heroStats/" + key).transaction(current => {
+            const node = current || { name, wins: 0, losses: 0 };
+            node.tournamentV2 = node.tournamentV2 || {};
+            const old = node.tournamentV2[eventId] || {}, next = contribution || {};
+            if (JSON.stringify(old) === JSON.stringify(next)) return;
+            for (const f of ["wins", "losses"]) node[f] = Math.max(0, (Number(node[f]) || 0) + (next[f] || 0) - (old[f] || 0));
+            for (const [entry, sign] of [[old, -1], [next, 1]]) {
+                if (!entry.opponent) continue;
+                node.vs = node.vs || {};
+                const k = heroKey(entry.opponent), vs = node.vs[k] || { name: entry.opponent, wins: 0, losses: 0 };
+                for (const f of ["wins", "losses"]) vs[f] = Math.max(0, (Number(vs[f]) || 0) + sign * (entry[f] || 0));
+                node.vs[k] = vs;
+            }
+            node.name = name; node.tournamentV2[eventId] = next; return node;
+        });
+    }
+    async function publish(role, code, meta, room, record, n, remove = false) {
+        const id = postId(code, room, n), post = remove ? null : makePost(code, meta, room, record, n);
+        const old = (await db(role).ref("posts/" + id).get()).val();
+        const names = new Set([...(old?.participants || []).map(p => p.hero), ...(post?.participants || []).map(p => p.hero)].filter(Boolean));
+        for (const name of names) {
+            const p = post?.participants.find(x => x.hero === name), other = post?.participants.find(x => x.hero !== name);
+            await heroContribution(role, id, name, p ? { wins: p.won ? 1 : 0, losses: p.won ? 0 : 1, opponent: other?.hero || "" } : {});
+        }
+        if (remove) {
+            if (old) await db(role).ref("posts/" + id).remove();
+        } else if (post) {
+            await db(role).ref("posts/" + id).transaction(current => {
+                if (current) post.comments = current.comments || null;
+                return post;
+            });
+        }
+    }
+    function publicHistory(spec, st) {
+        return Object.fromEntries(st.fights.map(f => [f.number, { winner: f.winner, heroA: f.heroes[spec.a],
+            heroB: f.heroes[spec.b], durationMs: f.durationMs }]));
+    }
+    async function publishLive(role, code, spec, record) {
+        const st = Core.matchState(spec, record), n = st.fightNo;
+        const startedAt = st.phase === "playing" ? st.startedAt : null, picks = startedAt ? record.sealed?.[n] || {} : {};
+        const payload = { state: st.phase, fightNo: n, scoreA: st.score[spec.a], scoreB: st.score[spec.b],
+            startedAt, heroA: picks[spec.a] || null, heroB: picks[spec.b] || null };
+        for (const [number, fight] of Object.entries(publicHistory(spec, st))) payload["history/" + number] = fight;
+        await db(role).ref("tournamentLiveV2/" + code + "/" + spec.liveId).update(payload);
+    }
+    async function playerMatch(raw, pid, retry = 0) {
+        const code = cleanCode(raw), meta = await read("player", code, "meta");
+        const assignment = await read("player", code, "assignments/" + pid);
+        if (!assignment?.room) return { code, meta, assignment, record: null };
+        const room = assignment.room, prefix = "matches/" + room + "/";
+        const [spec, begun, draft, started, results] = await Promise.all(
+            ["spec", "begun", "draft", "started", "results"].map(s => read("player", code, prefix + s)));
+        const sealed = {};
+        for (let n = 1; n <= (meta.mode === "bestof3" ? 3 : 1); n++) {
+            const own = await read("player", code, prefix + "sealed/" + n + "/" + pid);
+            if (!own) continue;
+            sealed[n] = { [pid]: own };
+            const other = spec.a === pid ? spec.b : spec.a;
+            try {
+                const theirs = await read("player", code, prefix + "sealed/" + n + "/" + other);
+                if (theirs) sealed[n][other] = theirs;
+            } catch (e) { if (!permission(e)) throw e; }
+        }
+        const record = { spec, begun, draft: draft || {}, started: started || {}, results: results || {}, sealed };
+        const st = Core.matchState(spec, record);
+        if (st.phase === "starting") {
+            Core.assert(retry < 2, "Não foi possível iniciar o combate. Confira as regras do Firebase.");
+            try { await ref("player", code, prefix + "started/" + st.fightNo).set(TIMESTAMP()); }
+            catch (e) { if (!permission(e)) throw e; }
+            return playerMatch(code, pid, retry + 1);
+        }
+        const ownPool = await read("player", code, "pools/" + spec.poolRound + "/" + pid).catch(e => {
+            if (permission(e)) return []; throw e;
+        }) || [];
+        const other = spec.a === pid ? spec.b : spec.a;
+        let otherPool = [];
+        if (st.phase === "ban") otherPool = await read("player", code, "pools/" + spec.poolRound + "/" + other) || [];
+        return { code, meta, assignment, room, record, state: st, action: Core.choices(spec, record, pid, ownPool, otherPool) };
+    }
+    async function playerAction(raw, pid, action, value) {
+        const v = await playerMatch(raw, pid), { code, room, record } = v;
+        Core.assert(room && record, "Nenhum confronto disponível.");
+        const base = "matches/" + room + "/";
+        if (action === "begin") {
+            await ref("player", code, base + "begun").set(TIMESTAMP());
+        } else if (action === "choose") {
+            Core.assert(v.action && v.action.heroes.includes(value), "Escolha indisponível.");
+            const kind = v.action.kind;
+            const sub = kind === "save" ? "draft/saves/" + pid : kind === "ban" ? "draft/bans/" + pid :
+                kind === "final" ? "draft/finals/" + pid : "sealed/" + v.action.fightNo + "/" + pid;
+            await ref("player", code, base + sub).set(value);
+        } else if (action === "report") {
+            const st = v.state;
+            Core.assert(st.phase === "playing" && [record.spec.a, record.spec.b].includes(value), "Resultado indisponível.");
+            await ref("player", code, base + "results/" + st.fightNo).set({ winner: value, endedAt: TIMESTAMP() });
+        } else throw Error("Ação inválida.");
+        const next = await playerMatch(code, pid);
+        let warning = "";
+        try {
+            await publishLive("player", code, next.record.spec, next.record);
+            for (const f of next.state.fights) await publish("player", code, next.meta, room, next.record, f.number);
+        } catch (_) { warning = "O resultado foi salvo. A publicação no feed será tentada novamente ao abrir o confronto."; }
+        return { ...next, warning };
+    }
+    function bumpMeta(b, patch = {}) {
+        const meta = { ...b.meta, ...patch, revision: (b.meta.revision || 0) + 1 };
+        return { meta, changes: { [path(b.code) + "/meta"]: meta, ["tournamentIndexV2/" + b.code]: summary(b.code, meta) } };
+    }
+    function scheduleRound(b, meta, round, pairs) {
+        const code = b.code, base = path(code), schedule = {}, changes = {}, live = {}, links = {}, assignments = {};
+        const poolRound = meta.heroMode === "fixed" ? "1" : String(round);
+        pairs.forEach(([a, opponent], i) => {
+            const bId = opponent || null, key = "m" + i;
+            if (!bId) { schedule[key] = { a }; return; }
+            const room = Core.code(Core.randomInt, 10), liveId = "r" + round + "m" + i;
+            const spec = { a, b: bId, round, poolRound, mode: meta.mode, ban: meta.ban, liveId };
+            schedule[key] = { a, b: bId, room, liveId };
+            changes[base + "/matches/" + room] = { spec };
+            links[liveId] = room;
+            assignments[a] = { room, round }; assignments[bId] = { room, round };
+            live[liveId] = { a, b: bId, round, state: "ready", fightNo: 1, scoreA: 0, scoreB: 0 };
+        });
+        changes[base + "/schedule"] = { ...(b.schedule || {}), [round]: schedule };
+        changes[base + "/assignments"] = assignments;
+        changes[base + "/liveLinks"] = links;
+        changes["tournamentLiveV2/" + code] = live;
+        if (meta.heroMode === "round" && round > 1 && !b.pools?.[round]) {
+            changes[base + "/pools/" + round] = Core.deal(meta, pairs.flat().filter(Boolean));
+        }
+        return changes;
+    }
+    async function pair(raw, pairs) {
+        const b = await bundle(raw), analysis = Core.analyze(b.meta, b.schedule, snapshotMatches(b));
+        Core.assert(b.meta.status === "setup" || (b.meta.status === "running" && analysis.complete && !analysis.finished),
+            "Termine a rodada atual antes de definir a próxima.");
+        Core.assert(b.meta.round === 0 || b.meta.status !== "setup", "Corrija os confrontos existentes para alterá-los.");
+        Core.validatePairs(b.meta, b.meta.status === "setup" ? null : analysis, pairs);
+        const round = b.meta.status === "setup" ? 1 : b.meta.round + 1;
+        const { meta, changes } = bumpMeta(b, { round });
+        Object.assign(changes, scheduleRound(b, meta, round, pairs));
+        await update("admin", changes);
+    }
+    async function start(raw) {
+        const b = await bundle(raw);
+        Core.assert(b.meta.status === "setup" && b.meta.round === 1 && b.schedule?.[1], "Defina a primeira rodada.");
+        Core.assert(Object.keys(b.meta.players).every(p => b.members?.[p] && b.drawn?.[1]?.[p]), "Todos precisam entrar e sortear.");
+        await update("admin", bumpMeta(b, { status: "running", startedAt: Date.now() }).changes);
+    }
+    async function finish(raw) {
+        const b = await bundle(raw), a = Core.analyze(b.meta, b.schedule, snapshotMatches(b));
+        Core.assert(a.finished, "O torneio ainda tem confrontos pendentes.");
+        await update("admin", bumpMeta(b, { status: "finished", champions: a.champions }).changes);
+    }
+    async function status(raw, next) {
+        const b = await bundle(raw);
+        Core.assert((next === "cancelled" && ["setup", "running"].includes(b.meta.status)) ||
+            (next === "reopen" && b.meta.status === "cancelled"), "Alteração de estado inválida.");
+        await update("admin", bumpMeta(b, { status: next === "reopen" ? (b.meta.startedAt ? "running" : "setup") : "cancelled" }).changes);
+    }
+    async function resetPassword(raw, pid) {
+        const b = await bundle(raw), p = b.meta.players[pid];
+        Core.assert(p, "Jogador não encontrado.");
+        const players = { ...b.meta.players, [pid]: { ...p, generation: String(Number(p.generation) + 1) } };
+        const { changes } = bumpMeta(b, { players }), base = path(b.code), uid = b.members?.[pid];
+        changes[base + "/members/" + pid] = null;
+        if (uid) changes[base + "/uids/" + uid] = null;
+        for (const round of Object.keys(b.drawn || {})) changes[base + "/drawn/" + round + "/" + pid] = null;
+        await update("admin", changes);
+    }
+    async function rename(raw, pid, name) {
+        const b = await bundle(raw), p = b.meta.players[pid], clean = String(name || "").trim().replace(/\s+/g, " ");
+        Core.assert(p && clean && clean.length <= 40 && !/[<>\u0000-\u001f]/.test(clean) &&
+            !Object.entries(b.meta.players).some(([id, x]) => id !== pid && Core.norm(x.name) === Core.norm(clean)), "Nome inválido ou repetido.");
+        const players = { ...b.meta.players, [pid]: { ...p, name: clean } };
+        const { meta, changes } = bumpMeta(b, { players });
+        await update("admin", changes);
+        await republish(b.code, { ...b, meta });
+    }
+    async function republish(raw, supplied) {
+        const b = supplied || await bundle(raw);
+        for (const [room, record] of Object.entries(b.matches || {})) {
+            const st = Core.matchState(record.spec, record);
+            for (const f of st.fights) await publish("admin", b.code, b.meta, room, record, f.number);
+        }
+    }
+    async function removeResults(b, rooms) {
+        for (const [room, record] of rooms) {
+            for (const f of Core.matchState(record.spec, record).fights)
+                await publish("admin", b.code, b.meta, room, record, f.number, true);
+        }
+    }
+    function trimBundle(b, round) {
+        const schedule = {}, matches = {}, pools = {}, drawn = {};
+        for (const [r, pairs] of Object.entries(b.schedule || {})) if (Number(r) < round) {
+            schedule[r] = pairs;
+            for (const p of Object.values(pairs)) if (p.room && b.matches?.[p.room]) matches[p.room] = b.matches[p.room];
+        }
+        for (const [r, pool] of Object.entries(b.pools || {})) if (Number(r) <= round) pools[r] = pool;
+        for (const [r, set] of Object.entries(b.drawn || {})) if (Number(r) <= round) drawn[r] = set;
+        return { schedule, matches, pools, drawn };
+    }
+    function roomsFrom(b, round) {
+        return Object.entries(b.schedule || {}).filter(([r]) => Number(r) >= round).flatMap(([, pairs]) =>
+            Object.values(pairs).filter(p => p.room && b.matches?.[p.room]).map(p => [p.room, b.matches[p.room]]));
+    }
+    async function correctPairs(raw, round, pairs) {
+        const b = await bundle(raw);
+        Core.assert(Number.isInteger(round) && round >= 1 && round <= b.meta.round, "Rodada inválida.");
+        const t = trimBundle(b, round), prior = Core.analyze(b.meta, t.schedule, t.matches);
+        Core.assert(round === 1 || prior.complete, "A rodada anterior está incompleta.");
+        Core.validatePairs(b.meta, round === 1 ? null : prior, pairs);
+        const oldPairs = b.schedule[round] || {}, nextPairs = {}, assignments = {}, links = {}, live = {}, removed = [];
+        for (const [key, old] of Object.entries(oldPairs)) {
+            if (!old.room) continue;
+            const next = pairs[Number(key.slice(1))];
+            if (!next || old.a !== next[0] || old.b !== next[1]) removed.push([old.room, b.matches[old.room]]);
+        }
+        await removeResults(b, [...removed.filter(([, m]) => m), ...roomsFrom(b, round + 1)]);
+        const { meta, changes } = bumpMeta(b, { round, status: b.meta.startedAt ? "running" : "setup", champions: null });
+        const poolRound = meta.heroMode === "fixed" ? "1" : String(round);
+        pairs.forEach(([a, other], i) => {
+            const key = "m" + i, old = oldPairs[key];
+            if (!other) { nextPairs[key] = { a }; return; }
+            const room = old?.room || Core.code(Core.randomInt, 10), liveId = "r" + round + "m" + i;
+            const unchanged = old?.a === a && old?.b === other && b.matches?.[room];
+            const record = unchanged ? b.matches[room] : { spec: { a, b: other, round, poolRound,
+                mode: meta.mode, ban: meta.ban, liveId } };
+            t.matches[room] = record;
+            nextPairs[key] = { a, b: other, room, liveId };
+            assignments[a] = { room, round }; assignments[other] = { room, round }; links[liveId] = room;
+            const st = Core.matchState(record.spec, record), picks = st.startedAt ? record.sealed?.[st.fightNo] || {} : {};
+            live[liveId] = { a, b: other, round, state: st.phase, fightNo: st.fightNo, history: publicHistory(record.spec, st),
+                scoreA: st.score[a], scoreB: st.score[other], startedAt: st.startedAt || null,
+                heroA: picks[a] || null, heroB: picks[other] || null };
+        });
+        t.schedule[round] = nextPairs;
+        for (const k of ["schedule", "matches", "pools", "drawn"]) changes[path(b.code) + "/" + k] = t[k];
+        changes[path(b.code) + "/assignments"] = assignments; changes[path(b.code) + "/liveLinks"] = links;
+        changes["tournamentLiveV2/" + b.code] = live;
+        await update("admin", changes);
+    }
+    async function correctResult(raw, room, number, winner, durationMs) {
+        const b = await bundle(raw), record = b.matches?.[room], old = record?.results?.[number];
+        Core.assert(record && old && [record.spec.a, record.spec.b].includes(winner) &&
+            Number.isSafeInteger(durationMs) && durationMs >= 0 && durationMs <= 604800000, "Resultado inválido.");
+        const round = record.spec.round, changed = old.winner !== winner;
+        if (changed) {
+            await removeResults(b, roomsFrom(b, round + 1));
+            for (let n = number + 1; n <= 3; n++) if (record.results?.[n])
+                await publish("admin", b.code, b.meta, room, record, n, true);
+        }
+        const updated = structuredClone(record);
+        updated.results[number] = { ...old, winner, durationMs };
+        if (changed) for (let n = number + 1; n <= 3; n++) {
+            delete updated.results?.[n]; delete updated.started?.[n]; delete updated.sealed?.[n];
+        }
+        let changes;
+        if (changed) {
+            const t = trimBundle(b, round + 1);
+            t.matches[room] = updated;
+            const c = bumpMeta(b, { status: "running", round, champions: null });
+            changes = c.changes;
+            for (const k of ["schedule", "matches", "pools", "drawn"]) changes[path(b.code) + "/" + k] = t[k];
+            const assignments = {}, links = {}, live = {};
+            for (const p of Object.values(t.schedule[round] || {})) if (p.room) {
+                assignments[p.a] = { room: p.room, round }; assignments[p.b] = { room: p.room, round };
+                links[p.liveId] = p.room;
+                const m = t.matches[p.room], st = Core.matchState(m.spec, m);
+                live[p.liveId] = { a: p.a, b: p.b, round, state: st.phase, fightNo: st.fightNo, history: publicHistory(m.spec, st),
+                    scoreA: st.score[p.a], scoreB: st.score[p.b] };
+            }
+            changes[path(b.code) + "/assignments"] = assignments; changes[path(b.code) + "/liveLinks"] = links;
+            changes["tournamentLiveV2/" + b.code] = live;
+        } else changes = { [path(b.code) + "/matches/" + room + "/results/" + number]: updated.results[number] };
+        await update("admin", changes);
+        await publish("admin", b.code, b.meta, room, updated, number);
+        if (round === b.meta.round) await publishLive("admin", b.code, updated.spec, updated);
+    }
+    async function openPlayer(raw, pid, retryPublication = false) {
+        const v = await playerMatch(raw, pid);
+        if (v.record && retryPublication) {
+            try {
+                await publishLive("player", v.code, v.record.spec, v.record);
+                for (const f of v.state.fights) await publish("player", v.code, v.meta, v.room, v.record, f.number);
+            } catch (_) { v.warning = "A publicação no feed está pendente. Avise o administrador."; }
+        }
+        return v;
+    }
+    root.TournamentFirebase = { cleanCode, checkRules, adminLogin, adminUser, playerLogin, playerIdentity, create, read,
+        bundle, summary, pair, start, finish, status, resetPassword, rename, republish, correctPairs, correctResult,
+        openPlayer, playerAction, draw: async (raw, pid, round) => ref("player", cleanCode(raw), "drawn/" + round + "/" + pid).set(true),
+        adminLogout: () => auth("admin").signOut(), playerLogout: () => auth("player").signOut(),
+        list: async () => { await checkRules(); return (await db("player").ref("tournamentIndexV2").get()).val() || {}; },
+        live: async raw => { const code = cleanCode(raw); return { meta: await read("player", code, "meta"),
+            matches: (await db("player").ref("tournamentLiveV2/" + code).get()).val() || {},
+            drawn: await read("player", code, "drawn") || {} }; },
+        meta: async raw => read("player", cleanCode(raw), "meta"),
+        members: async raw => await read("player", cleanCode(raw), "members") || {},
+        drawn: async raw => await read("player", cleanCode(raw), "drawn") || {}
+    };
+})(typeof globalThis !== "undefined" ? globalThis : this);

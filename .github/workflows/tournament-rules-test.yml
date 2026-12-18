@@ -1,0 +1,40 @@
+name: Tournament database rules
+
+on:
+  push:
+    branches: [main, codex-tournament-check-0993]
+    paths:
+      - 'tournament-*.js'
+      - 'tournament-*.cjs'
+      - 'firebase-tournament-rules.fragment.json'
+      - 'firebase.tournament.test.json'
+      - '.github/workflows/tournament-rules-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tournament-rules-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install test tools
+        run: npm install --no-save firebase-tools@13.35.1 firebase@10.14.1 @firebase/rules-unit-testing@3.0.3
+      - name: Test tournament logic and rule generation
+        run: node --test tournament-core.test.cjs tournament-rules.test.cjs changelog.test.js
+      - name: Test rules and tournament service in Firebase emulators
+        timeout-minutes: 4
+        run: npx firebase emulators:exec --config firebase.tournament.test.json --only database,auth --project demo-tournament "timeout 140s node --test --test-force-exit --test-concurrency=1 tournament-firebase.integration.test.cjs tournament-service.integration.test.cjs"
