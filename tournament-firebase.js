@@ -367,7 +367,8 @@
     async function downloadHistory(raw) {
         const b = await bundle(raw);
         return { code: b.code, title: b.meta.title, draws: b.drawLog || {},
-            current: Core.heroHistory(b.meta, b.schedule, b.matches, b.pools), semifinal: b.semifinalDraft || null };
+            current: Core.heroHistory(b.meta, b.schedule, b.matches, b.pools), semifinal: b.semifinalDraft || null,
+            placements: b.meta.placements || null, placementCoins: b.meta.placementCoins || [] };
     }
     async function start(raw) {
         const b = await bundle(raw);
@@ -473,7 +474,9 @@
     async function finish(raw) {
         const b = await bundle(raw), a = Core.analyze(b.meta, b.schedule, snapshotMatches(b));
         Core.assert(a.finished, "O torneio ainda tem confrontos pendentes.");
-        await update("admin", bumpMeta(b, { status: "finished", champions: a.champions, ...(a.placements ? { placements: a.placements } : {}) }).changes);
+        const result = a.placements ? { placements: a.placements } : Core.finalPlacements(b.meta, b.schedule, b.matches);
+        await update("admin", bumpMeta(b, { status: "finished", champions: [result.placements.first], placements: result.placements,
+            ...(result.coins ? { placementCoins: result.coins } : {}) }).changes);
     }
     async function status(raw, next) {
         const b = await bundle(raw);
@@ -572,7 +575,7 @@
         }
         await removeResults(b, [...removed.filter(([, m]) => m), ...roomsFrom(b, round + 1)]);
         const { meta, changes } = bumpMeta(b, { round, semifinalRound: semiRound, podiumRound, semifinalDraftVersion: draftVersion,
-            status: b.meta.startedAt ? "running" : "setup", champions: null, placements: null });
+            status: b.meta.startedAt ? "running" : "setup", champions: null, placements: null, placementCoins: null });
         pairs.forEach(([a, other], i) => {
             const key = "m" + i, old = oldPairs[key];
             if (!other) { nextPairs[key] = { a }; return; }
@@ -625,7 +628,7 @@
         if (changed) {
             const t = trimBundle(b, round + 1);
             t.matches[room] = updated;
-            const c = bumpMeta(b, { status: "running", round, champions: null, placements: null,
+            const c = bumpMeta(b, { status: "running", round, champions: null, placements: null, placementCoins: null,
                 ...(Number(b.meta.semifinalRound) > round ? { semifinalRound: null, podiumRound: null, semifinalDraftVersion: null } : {}) });
             changes = c.changes;
             if (Number(b.meta.semifinalRound) > round) changes[path(b.code) + "/semifinalDraft"] = null;

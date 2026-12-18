@@ -30,6 +30,8 @@ Antes das semifinais, os quatro participantes escolhem um herói que já jogaram
 
 O painel do administrador oferece **Baixar histórico JSON**, com os sorteios registrados, os heróis efetivamente jogados e as escolhas e desempates das semifinais. Ao fim, o pódio mostra campeão, vice e terceiro lugar.
 
+Sem disputa específica de terceiro lugar, a posição segue a rodada de eliminação. No suíço sem finais, vale a pontuação. Empates restantes usam derrotas e moeda, com o sorteio registrado no histórico.
+
 O administrador define os confrontos manualmente, inicia o torneio e acompanha os códigos internos dos confrontos. Os participantes entram pelo código do torneio, escolhem seu nome e cadastram uma senha na primeira vez. Quem cadastrar primeiro fica associado àquele nome. Compartilhe o código apenas com o grupo e oriente cada pessoa a cadastrar seu nome. O administrador pode redefinir o acesso de um jogador.
 
 O sorteio é preparado com aleatoriedade do navegador e salvo no banco em áreas privadas de cada participante. Cada jogador revela seus próprios personagens uma vez. Os personagens não se repetem na rodada. É preciso haver personagens suficientes para todos os participantes e o tamanho escolhido. Com personagens fixos, o sorteio inicial permanece até o fim.

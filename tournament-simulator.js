@@ -141,11 +141,16 @@
         }
         startReady(s); return log(s, "Escolhas automáticas concluídas.");
     }
-    function report(s, room, winner, now = Date.now()) {
+    function report(s, room, winner, now = Date.now(), random = C.randomInt) {
         const m = s.matches[room]; C.assert(m, "Confronto não encontrado.");
         const st = C.matchState(m.spec, m);
         C.assert(st.phase === "playing" && [m.spec.a, m.spec.b].includes(winner), "Resultado indisponível.");
         m.results[st.fightNo] = { winner, endedAt: now, durationMs: Math.max(0, now - st.startedAt) };
+        const end = analyze(s);
+        if (end.finished && !end.placements) {
+            const result = C.finalPlacements(s.meta, s.schedule, s.matches, random);
+            s.meta.placements = result.placements; s.meta.placementCoins = result.coins;
+        }
         return log(s, s.meta.players[winner].name + " venceu o combate " + st.fightNo + ".");
     }
     function next(s, random = C.randomInt) {
@@ -163,7 +168,7 @@
         const playing = active.find(p => C.matchState(s.matches[p.room].spec, s.matches[p.room]).phase === "playing");
         const waiting = active.some(p => !["playing","finished"].includes(C.matchState(s.matches[p.room].spec, s.matches[p.room]).phase));
         if (waiting) { autoDraft(s, random); if (!pairs.some(p => ["playing","finished"].includes(C.matchState(s.matches[p.room].spec, s.matches[p.room]).phase))) throw Error("Escolha indisponível."); return "Escolhas concluídas."; }
-        if (playing) return report(s, playing.room, random(2) ? playing.a : playing.b);
+        if (playing) return report(s, playing.room, random(2) ? playing.a : playing.b, Date.now(), random);
         throw Error("Rodada inconsistente.");
     }
     function round(s, random = C.randomInt) {

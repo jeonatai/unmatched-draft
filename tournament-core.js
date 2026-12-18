@@ -146,6 +146,22 @@
         }
         return { order, seeds, coins };
     }
+    function finalPlacements(meta, schedule, matches, random = randomInt) {
+        const ids = Object.keys(meta.players), seeded = seedSemifinal(meta, schedule, matches, ids, Infinity, random);
+        const eliminated = {}, losses = Object.fromEntries(ids.map(id => [id, 0]));
+        if (meta.elimination !== "swiss") {
+            for (const [r, pairs] of entries(schedule).sort(([a], [b]) => Number(a) - Number(b))) for (const p of values(pairs)) {
+                const m = matches?.[p.room]; if (!p.b || !m) continue;
+                const winner = matchState(m.spec, m).winner; if (!winner) continue;
+                const loser = winner === p.a ? p.b : p.a;
+                if (++losses[loser] === (meta.elimination === "double" ? 2 : 1)) eliminated[loser] = Number(r);
+            }
+            const priority = new Map(seeded.order.map((id, i) => [id, i]));
+            seeded.order.sort((a, b) => (eliminated[b] ?? Infinity) - (eliminated[a] ?? Infinity) || priority.get(a) - priority.get(b));
+        }
+        const [first, second, third, fourth] = seeded.order;
+        return { placements: { first: first || null, second: second || null, third: third || null, fourth: fourth || null }, coins: seeded.coins };
+    }
     function createSemifinalDraft(meta, schedule, matches, pools, ids, round, random = randomInt) {
         assert(ids.length === 4 && new Set(ids).size === 4 && meta.eligible.length >= 16, "São necessários quatro jogadores e 16 heróis disponíveis.");
         const history = heroHistory(meta, schedule, matches, pools, round);
@@ -410,6 +426,7 @@
             if (finished) placements = { first: final.winner, second: final.winner === final.pair.a ? final.pair.b : final.pair.a,
                 third: third?.winner || null, fourth: third?.winner ? (third.winner === third.pair.a ? third.pair.b : third.pair.a) : null };
         }
+        if (finished && !placements && meta.placements) { placements = meta.placements; champions = [placements.first]; }
         return { losses, points, byes, opponents, active, complete, current, finished, champions,
             ranking, nextStage, mustQualify, candidates, podium, placements };
     }
@@ -452,5 +469,5 @@
         if (active.length === 2) assert(pairs.length === 1 && pairs[0][1], "A final precisa de dois jogadores.");
         return true;
     }
-    return { norm, values, entries, assert, randomInt, shuffle, code, maxSwiss, heroCapacity, tournamentCapacity, semifinalFormats, playoffHeroModes, formatFor, isSemifinal, roundPool, poolNumber, preparePool, heroHistory, seedSemifinal, createSemifinalDraft, draftTurn, draftOptions, pickSemifinal, finishSemifinalDraft, execution, managedStarts, startable, create, deal, matchState, choices, hasPlayoffs, roundLabel, placementLabel, pairPlacement, semifinalPodium, standings, publicStandings, previousMeetings, analyze, validatePairs };
+    return { norm, values, entries, assert, randomInt, shuffle, code, maxSwiss, heroCapacity, tournamentCapacity, semifinalFormats, playoffHeroModes, formatFor, isSemifinal, roundPool, poolNumber, preparePool, heroHistory, seedSemifinal, finalPlacements, createSemifinalDraft, draftTurn, draftOptions, pickSemifinal, finishSemifinalDraft, execution, managedStarts, startable, create, deal, matchState, choices, hasPlayoffs, roundLabel, placementLabel, pairPlacement, semifinalPodium, standings, publicStandings, previousMeetings, analyze, validatePairs };
 });

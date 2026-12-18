@@ -141,6 +141,16 @@ test("a prioridade usa menos confrontos perdidos antes da moeda", () => {
     assert.equal(seed.order[0],"p1"); assert.equal(seed.order[1],"p0");
     assert.deepEqual(seed.seeds.p0,{points:1,losses:1});
 });
+test("torneio de três jogadores também produz pódio ao terminar", () => {
+    for (const elimination of ["single", "double", "swiss"]) {
+        const s = S.create(input({ names:["Ana","Bia","Caio"], elimination, swissRounds:3, poolSize:2 }), heroes);
+        const random = rng();
+        for (let i=0; i<1000 && !s.done; i++) S.next(s,random);
+        const a = S.analyze(s);
+        assert(a.finished); assert.equal(new Set([a.placements.first,a.placements.second,a.placements.third]).size,3);
+        assert.deepEqual(S.analyze(s).placements,a.placements);
+    }
+});
 test("o vencedor não pode reutilizar seu herói, o perdedor pode", () => {
     const spec = { a: "p0", b: "p1", mode: "bestof3", ban: false };
     const m = { begun: 1, sealed: { 1: { p0: "A", p1: "B" } }, results: { 1: { winner: "p0", endedAt: 2 } } };
