@@ -10,6 +10,13 @@ const CHANGELOG = {
     title: 'Novidades da atualização',
     versions: [
         {
+            version: 'V0.9.9.2',
+            rev: 1,
+            items: [
+                { icon: '🎯', text: 'Conferidos os destaques de heróis por combate 1v1 da Melhor de 3. O perfil mostra os usos individuais e só destaca um herói vencedor quando há vitórias registradas.' }
+            ]
+        },
+        {
             version: 'V0.9.9.1',
             rev: 1,
             items: [
