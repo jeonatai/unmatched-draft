@@ -43,6 +43,94 @@ const CHANGELOG = {
                 { icon: '🎰', text: 'Pare a roleta para sortear heróis em todos os modos.' },
                 { icon: '🔒', text: 'Ao declarar o vencedor, a partida termina para todos e vai ao feed. Há aviso quando falta conexão.' }
             ]
+        },
+        {
+            "version": "V0.9.7",
+            "rev": 2,
+            "items": [
+                {
+                    "icon": "📦",
+                    "text": "Escolha das caixas: ao criar uma sala ou Sorteio Rápido, toque nas capas das caixas que vão usar e os personagens delas entram no sorteio. Tem também o botão \"Usar todas as caixas\"."
+                },
+                {
+                    "icon": "🗺️",
+                    "text": "Sorteio de mapas melhorado: não repete mapa dentro da mesma série ou sessão, o re-sorteio nunca traz o mesmo mapa e os mapas vistos há pouco saem bem menos."
+                },
+                {
+                    "icon": "🏅",
+                    "text": "Os cards do confronto agora mostram, num cantinho da imagem, a posição de cada herói no Ranking (ex.: #12)."
+                },
+                {
+                    "icon": "🧭",
+                    "text": "Correção: o botão voltar do navegador e do celular agora passa pelas telas na ordem certa até a tela principal (ex.: Ranking → herói → Ranking → início)."
+                },
+                {
+                    "icon": "✍️",
+                    "text": "Caixas de nome dos jogadores agora começam vazias, com \"Jogador 1\", \"Jogador 2\"... em cinza claro como dica. É só tocar e digitar."
+                },
+                {
+                    "icon": "📤",
+                    "text": "Link da sala: no celular, o botão agora abre o compartilhar do aparelho (WhatsApp, Instagram e outros apps)."
+                }
+            ]
+        },
+        {
+            "version": "V0.9.6",
+            "rev": 1,
+            "items": [
+                {
+                    "icon": "🎲",
+                    "text": "Melhor de 3: novo botão para re-sortear os personagens. O outro jogador precisa permitir."
+                },
+                {
+                    "icon": "🔍",
+                    "text": "Nova ferramenta Verificar estatísticas: compara o contador dos heróis com o histórico de partidas e corrige diferenças."
+                },
+                {
+                    "icon": "⚔️",
+                    "text": "Nova ferramenta Confrontos: escolha dois heróis e veja a porcentagem de vitória de cada um, com link para compartilhar."
+                },
+                {
+                    "icon": "🏅",
+                    "text": "Novo Ranking de heróis, do mais forte ao mais fraco, com busca. Tocando num herói você vê contra quem ele ganha e perde (a tela Heróis agora faz parte do Ranking)."
+                },
+                {
+                    "icon": "📊",
+                    "text": "Porcentagem de vitória mais clara: mostra o número de jogos e, sem confrontos diretos, o desempenho geral."
+                },
+                {
+                    "icon": "🎨",
+                    "text": "Porcentagens de vitória com as mesmas cores do Ranking: verde, amarelo, vermelho e cinza (sem dados)."
+                },
+                {
+                    "icon": "⏱️",
+                    "text": "Cronômetro: se alguém pausar e esquecer, agora dá para ajustar o tempo manualmente no botão ✏️."
+                },
+                {
+                    "icon": "🧹",
+                    "text": "Removida a lista \"Heróis sorteados\" do Sorteio Rápido, para a tela ficar mais limpa."
+                },
+                {
+                    "icon": "🧼",
+                    "text": "Tela de combate mais limpa: \"Jogador inicial\" vira uma etiqueta no card do herói e saíram textos desnecessários."
+                },
+                {
+                    "icon": "🔀",
+                    "text": "Sorteio melhorado em todos os modos, com menos repetição de heróis."
+                },
+                {
+                    "icon": "🛠️",
+                    "text": "Correção: a revanche no Melhor de 3 agora sorteia heróis novos."
+                },
+                {
+                    "icon": "📱",
+                    "text": "Layout mais rápido e prático no celular."
+                },
+                {
+                    "icon": "🗑️",
+                    "text": "Modo Torneio removido, para deixar o site mais leve."
+                }
+            ]
         }
     ]
 };
@@ -60,17 +148,10 @@ const CHANGELOG = {
         try { localStorage.setItem(SEEN_KEY, tokenOf(CHANGELOG.versions[0])); } catch (e) { /* sem localStorage: só mostra de novo */ }
     }
 
-    // Versões que a pessoa ainda não viu (no máximo 3, da mais nova para a mais antiga)
+    // A abertura automática mostra somente a atualização mais recente.
     function unseenVersions() {
-        const seen = getSeen();
-        let idx = CHANGELOG.versions.findIndex(v => tokenOf(v) === seen);
-        if (idx === 0) return [];
-        if (idx === -1) {
-            // valor salvo antes de existir "rev" (ex: "V0.9.7"): essa versão é mostrada de novo
-            const legacy = CHANGELOG.versions.findIndex(v => v.version === seen);
-            idx = legacy === -1 ? CHANGELOG.versions.length : legacy + 1;
-        }
-        return CHANGELOG.versions.slice(0, idx).slice(0, 3);
+        const latest = CHANGELOG.versions[0];
+        return getSeen() === tokenOf(latest) ? [] : [latest];
     }
 
     function injectStyles() {
@@ -80,7 +161,11 @@ const CHANGELOG = {
             .cl-box { background: #1e1e24; border: 2px solid #ff4757; border-radius: 16px; padding: 20px 18px 16px; max-width: 400px; width: 100%; max-height: 85vh; max-height: 85dvh; display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(0,0,0,.6); text-align: left; }
             .cl-badge { align-self: flex-start; background: rgba(255,71,87,.18); color: #ff6b81; border: 1px solid rgba(255,71,87,.5); border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 800; margin-bottom: 8px; }
             .cl-title { color: #fff; font-size: 18px; font-weight: 800; margin: 0 0 12px; }
-            .cl-content { overflow-y: auto; margin-bottom: 14px; }
+            .cl-content { overflow-y: auto; min-height: 0; overscroll-behavior: contain; margin-bottom: 14px; }
+            .cl-history-version { margin: 0 0 9px; }
+            .cl-history-summary { display: list-item; cursor: pointer; list-style-position: inside; padding: 8px 10px; border-radius: 9px; }
+            .cl-history-version[open] .cl-history-summary { background: rgba(255,71,87,.25); }
+            .cl-history-version .cl-list { padding: 10px 3px 0; }
             .cl-content .cl-badge { margin-top: 4px; }
             .cl-list { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
             .cl-list li { display: flex; gap: 10px; align-items: flex-start; color: #ced6e0; font-size: 14px; line-height: 1.4; }
@@ -94,33 +179,56 @@ const CHANGELOG = {
 
     function closeChangelog() {
         const el = document.getElementById('changelog-overlay');
-        if (el) el.remove();
+        if (!el) return;
+        el.remove();
         setSeen();
+        el.previousFocus?.focus();
     }
 
-    function openChangelog(versions) {
+    function openChangelog(versions, history = false) {
         if (document.getElementById('changelog-overlay')) return;
-        versions = versions || CHANGELOG.versions.slice(0, 3);
+        versions = versions || [CHANGELOG.versions[0]];
 
         const overlay = document.createElement('div');
         overlay.id = 'changelog-overlay';
         overlay.className = 'cl-overlay';
+        overlay.previousFocus = document.activeElement;
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
+        overlay.setAttribute('aria-labelledby', 'changelog-title');
         overlay.addEventListener('click', (e) => { if (e.target === overlay) closeChangelog(); });
+        overlay.addEventListener('keydown', (e) => {
+            if (e.key !== 'Tab') return;
+            const controls = [...overlay.querySelectorAll('summary, button')];
+            const first = controls[0], last = controls[controls.length - 1];
+            if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
+            else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+        });
 
         const box = document.createElement('div');
         box.className = 'cl-box';
 
         const title = document.createElement('h3');
         title.className = 'cl-title';
-        title.textContent = CHANGELOG.title;
+        title.id = 'changelog-title';
+        title.textContent = history ? 'Histórico de novidades' : CHANGELOG.title;
 
         const content = document.createElement('div');
         content.className = 'cl-content';
-        versions.forEach(v => {
-            const badge = document.createElement('div');
-            badge.className = 'cl-badge';
+        versions.forEach((v, index) => {
+            const badge = document.createElement(history ? 'summary' : 'div');
+            badge.className = history ? 'cl-badge cl-history-summary' : 'cl-badge';
             badge.textContent = v.version;
-            content.appendChild(badge);
+            let container = content;
+            if (history) {
+                container = document.createElement('details');
+                container.className = 'cl-history-version';
+                container.open = index === 0;
+                container.appendChild(badge);
+                content.appendChild(container);
+            } else {
+                content.appendChild(badge);
+            }
 
             const list = document.createElement('ul');
             list.className = 'cl-list';
@@ -134,12 +242,13 @@ const CHANGELOG = {
                 li.appendChild(text);
                 list.appendChild(li);
             });
-            content.appendChild(list);
+            container.appendChild(list);
         });
 
         const btn = document.createElement('button');
         btn.className = 'cl-close';
-        btn.textContent = 'Entendi';
+        btn.type = 'button';
+        btn.textContent = history ? 'Fechar' : 'Entendi';
         btn.addEventListener('click', closeChangelog);
 
         box.appendChild(title);
@@ -147,6 +256,7 @@ const CHANGELOG = {
         box.appendChild(btn);
         overlay.appendChild(box);
         document.body.appendChild(overlay);
+        btn.focus();
     }
 
     window.addEventListener('DOMContentLoaded', () => {
@@ -158,7 +268,8 @@ const CHANGELOG = {
             const link = document.createElement('button');
             link.className = 'cl-open';
             link.textContent = LATEST + ' · Novidades';
-            link.addEventListener('click', () => openChangelog());
+            link.type = 'button';
+            link.addEventListener('click', () => openChangelog(CHANGELOG.versions, true));
             home.appendChild(link);
         }
 
