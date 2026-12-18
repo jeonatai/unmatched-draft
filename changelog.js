@@ -10,6 +10,13 @@ const CHANGELOG = {
     title: 'Novidades da atualização',
     versions: [
         {
+            version: 'V0.9.9.6',
+            rev: 1,
+            items: [
+                { icon: '📋', text: 'Ao definir confrontos, o torneio mostra os encontros anteriores entre os jogadores, com rodada, vencedor e placar.' }
+            ]
+        },
+        {
             version: 'V0.9.9.5',
             rev: 1,
             items: [

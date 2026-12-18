@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs"), vm = require("node:vm");
 const C = require("./tournament-core.js"), Sim = require("./tournament-simulator.js");
-function page() {
+function page(firebase = {}) {
     class Element {
         constructor(tag) { this.tag = tag; this.children = []; this.events = {}; this.dataset = {}; this.value = ""; this.textContent = ""; }
         append(...nodes) { for (const n of nodes) this.children.push(n); }
@@ -16,14 +16,14 @@ function page() {
     }
     const ids = Object.fromEntries(["tournament-dialog","t-content","t-title","t-notice","t-close","btn-go-tournament"].map(id => [id, new Element(id)]));
     const document = { getElementById: id => ids[id] || null, createElement: tag => new Element(tag) };
-    const window = { TournamentCore: C, TournamentSimulation: Sim, TournamentFirebase: { adminUser: async () => ({ uid: "admin" }) }, confirm: () => true };
+    const window = { TournamentCore: C, TournamentSimulation: Sim, TournamentFirebase: { adminUser: async () => ({ uid: "admin" }), ...firebase }, confirm: () => true };
     const context = { window, document, PERSONAGENS: Array.from({ length: 100 }, (_, i) => ({ nome: "Herói " + i, img: "" })),
         setInterval: () => 1, clearInterval() {}, location: { search: "", href: "http://localhost/" }, URL, URLSearchParams };
     vm.runInNewContext(fs.readFileSync(__dirname + "/tournaments.js", "utf8"), context);
     const all = () => ids["t-content"].descendants();
     const find = (tag, text) => all().find(n => n.tag === tag && n.textContent === text);
     const click = text => { const b = find("button", text); assert(b, "Botão ausente: " + text); b.emit("click"); };
-    return { ids, all, find, click, title: () => ids["t-title"].textContent };
+    return { ids, all, find, click, window, title: () => ids["t-title"].textContent };
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
 test("interface do simulador permite escolher pares, revelar e iniciar juntos", async () => {
@@ -40,4 +40,23 @@ test("interface do simulador permite escolher pares, revelar e iniciar juntos", 
     assert(p.all().filter(n => n.tag === "button" && /venceu$/.test(n.textContent)).length >= 8);
     p.click("Concluir rodada com NPCs"); await settle();
     assert(p.find("button", "Definir confrontos"));
+});
+
+test("definição de confronto avisa ao escolher um reencontro e atualiza a indicação", async () => {
+    const meta = C.create({ title: "Copa", date: 1000, names: ["Ana", "Bia", "Caio", "Dani"],
+        mode: "single", poolSize: 2, elimination: "double", heroMode: "round" }, "admin", Array.from({ length: 12 }, (_, i) => "H" + i));
+    meta.status = "running"; meta.round = 1;
+    const schedule = { 1: { m0: { a: "p0", b: "p1", room: "one" }, m1: { a: "p2", b: "p3", room: "two" } } };
+    const matches = { one: { results: { 1: { winner: "p0" } } }, two: { results: { 1: { winner: "p2" } } } };
+    const bundle = { code: "abcdefgh", meta, schedule, matches, members: {}, drawn: {} };
+    const p = page({ cleanCode: x => x, checkRules: async () => true, meta: async () => meta,
+        members: async () => ({}), drawn: async () => ({}), playerIdentity: async () => null, bundle: async () => bundle });
+    p.window.openTournamentByCode("abcdefgh"); await settle();
+    p.click("Painel do administrador"); await settle(); p.click("Definir próxima rodada");
+    const row = p.all().find(n => n.className === "t-pair"), selects = row.children.filter(n => n.tag === "select");
+    const note = p.all().find(n => n.className === "t-pair-history");
+    selects[0].value = "p1"; selects[1].value = "p0"; selects[1].emit("change");
+    assert.equal(note.hidden, false); assert.match(note.textContent, /Rodada 1.*Ana venceu \(1 × 0\)/);
+    selects[1].value = "p2"; selects[1].emit("change");
+    assert.equal(note.hidden, true); assert.equal(note.textContent, "");
 });

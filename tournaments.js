@@ -437,11 +437,20 @@
         const form = el("form", "t-form"), rows = el("div", "t-stack"), data = [];
         const opts = [["", "Selecione"], ...ids.map(p => [p, name(b.meta, p) + (analysis && b.meta.elimination === "swiss" ? " · " + analysis.points[p] + " pts" : "")])];
         function add(a = "", q = "") {
-            const row = el("div", "t-pair"), left = select(opts, a), right = select([["", "Folga"], ...opts.slice(1)], q);
-            const item = { left, right, row }; data.push(item);
+            const itemBox = el("div", "t-pair-item"), row = el("div", "t-pair");
+            const left = select(opts, a), right = select([["", "Folga"], ...opts.slice(1)], q);
+            const history = el("p", "t-pair-history"); history.setAttribute("role", "status");
+            function updateHistory() {
+                const meetings = C.previousMeetings(b.meta, b.schedule, b.matches, left.value, right.value, round);
+                history.hidden = !meetings.length;
+                history.textContent = meetings.map(m => "Já se enfrentaram · " + C.roundLabel(b.meta, m.round)
+                    + " · " + name(b.meta, m.winner) + " venceu (" + m.winnerScore + " × " + m.loserScore + ")").join(" | ");
+            }
+            left.addEventListener("change", updateHistory); right.addEventListener("change", updateHistory); updateHistory();
+            const item = { left, right, row: itemBox }; data.push(item);
             row.append(left, el("span", "", "×"), right, button("Remover", () => {
-                data.splice(data.indexOf(item), 1); row.remove();
-            })); rows.append(row);
+                data.splice(data.indexOf(item), 1); itemBox.remove();
+            })); itemBox.append(row, history); rows.append(itemBox);
         }
         if (correcting && b.schedule?.[round]) Object.values(b.schedule[round]).forEach(p => add(p.a, p.b || ""));
         else {

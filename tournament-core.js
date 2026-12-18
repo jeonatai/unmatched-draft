@@ -142,6 +142,24 @@
         }
         return standings(meta, points);
     }
+
+    // Somente confrontos concluídos antes da rodada que está sendo definida.
+    function previousMeetings(meta, schedule, matches, a, b, beforeRound) {
+        if (!a || !b || a === b) return [];
+        const meetings = [];
+        for (const [round, pairs] of entries(schedule).sort(([x], [y]) => Number(x) - Number(y))) {
+            if (!Number.isFinite(Number(round)) || Number(round) >= Number(beforeRound)) continue;
+            for (const p of values(pairs)) {
+                if (!p || !p.room || !((p.a === a && p.b === b) || (p.a === b && p.b === a))) continue;
+                const record = matches?.[p.room];
+                if (!record) continue;
+                const st = matchState({ a: p.a, b: p.b, mode: meta.mode, ban: meta.ban }, record);
+                if (st.winner) meetings.push({ round: Number(round), winner: st.winner,
+                    winnerScore: st.score[st.winner], loserScore: st.score[st.winner === a ? b : a] });
+            }
+        }
+        return meetings;
+    }
     function analyze(meta, schedule, matches = {}) {
         const ids = Object.keys(meta.players), losses = Object.fromEntries(ids.map(p => [p, 0]));
         const points = { ...losses }, byes = { ...losses }, opponents = {};
@@ -229,5 +247,5 @@
         if (active.length === 2) assert(pairs.length === 1 && pairs[0][1], "A final precisa de dois jogadores.");
         return true;
     }
-    return { norm, values, entries, assert, randomInt, shuffle, code, maxSwiss, heroCapacity, execution, managedStarts, startable, create, deal, matchState, choices, hasPlayoffs, roundLabel, standings, publicStandings, analyze, validatePairs };
+    return { norm, values, entries, assert, randomInt, shuffle, code, maxSwiss, heroCapacity, execution, managedStarts, startable, create, deal, matchState, choices, hasPlayoffs, roundLabel, standings, publicStandings, previousMeetings, analyze, validatePairs };
 });

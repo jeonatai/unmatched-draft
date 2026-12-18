@@ -38,6 +38,29 @@ test("pareamentos suíços impedem repetição e folga indevida", () => {
     assert.throws(() => C.validatePairs(m, a, [["p0","p1"],["p2","p3"]]));
     assert(C.validatePairs(m, a, [["p0","p2"],["p1","p3"]]));
 });
+
+test("histórico mostra somente encontros concluídos antes da rodada escolhida", () => {
+    const meta = C.create(input({ mode: "bestof3", poolSize: 4, elimination: "double" }), "admin", heroes);
+    const schedule = {
+        1: { m0: { a: "p0", b: "p1", room: "one" }, m1: { a: "p2" } },
+        2: { m0: { a: "p1", b: "p0", room: "two" } },
+        3: { m0: { a: "p0", b: "p1", room: "unfinished" } },
+        4: { m0: { a: "p0", b: "p1", room: "future" } }
+    };
+    const matches = {
+        one: { results: { 1: { winner: "p0" }, 2: { winner: "p1" }, 3: { winner: "p0" } } },
+        two: { results: { 1: { winner: "p1" }, 2: { winner: "p1" } } },
+        unfinished: { results: { 1: { winner: "p0" } } },
+        future: { results: { 1: { winner: "p0" }, 2: { winner: "p0" } } }
+    };
+    const expected = [{ round: 1, winner: "p0", winnerScore: 2, loserScore: 1 },
+        { round: 2, winner: "p1", winnerScore: 2, loserScore: 0 }];
+    assert.deepEqual(C.previousMeetings(meta, schedule, matches, "p0", "p1", 4), expected);
+    assert.deepEqual(C.previousMeetings(meta, schedule, matches, "p1", "p0", 4), expected);
+    assert.deepEqual(C.previousMeetings(meta, schedule, matches, "p0", "p2", 4), []);
+    assert.deepEqual(C.previousMeetings(meta, schedule, matches, "p0", "p1", 1), []);
+    assert.deepEqual(C.previousMeetings(meta, schedule, matches, "p0", "", 4), []);
+});
 for (const cfg of [
     { poolSize: 2 }, { poolSize: 4, ban: true }, { mode: "bestof3", poolSize: 4, ban: true },
     { mode: "bestof3", poolSize: 4, ban: false, heroMode: "fixed" },
