@@ -4,6 +4,7 @@
 const { test, before, after, beforeEach } = require("node:test");
 const fs = require("node:fs");
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require("@firebase/rules-unit-testing");
+const merge = require("./tournament-rules-merge.js");
 let env;
 const code = "abcdef23", base = "tournamentsV2/" + code;
 const email = pid => pid + ".1." + code + "@tournament.unmatched.example";
@@ -24,8 +25,10 @@ const db = (uid, mail) => env.authenticatedContext(uid, { email: mail || email(u
 const get = (d, p) => d.ref(p).once("value");
 const set = (d, p, v) => d.ref(p).set(v);
 before(async () => {
+    const fragment = JSON.parse(fs.readFileSync(__dirname + "/firebase-tournament-rules.fragment.json", "utf8"));
+    const rules = merge.merge({ rules: { ".read": true, ".write": true } }, fragment, merge.legacy);
     env = await initializeTestEnvironment({ projectId: "demo-tournament",
-        database: { rules: fs.readFileSync(__dirname + "/firebase-tournament-rules.fragment.json", "utf8") } });
+        database: { rules: JSON.stringify(rules) } });
 });
 beforeEach(async () => {
     await env.clearDatabase();
@@ -72,4 +75,32 @@ test("banimento libera o conjunto adversário somente após os dois salvamentos"
     await assertSucceeds(set(a, m + "/draft/bans/p0", "F"));
     await assertSucceeds(set(b, m + "/draft/bans/p1", "B"));
     await assertSucceeds(set(a, m + "/sealed/1/p0", "A"));
+});
+test("publica o combate, histórico ao vivo e comentário sem abrir o post a estranhos", async () => {
+    const a = db("u0"), stranger = env.unauthenticatedContext().database(), m = base + "/matches/room1";
+    const started = Date.now() - 2000, ended = Date.now() - 1000;
+    await env.withSecurityRulesDisabled(ctx => ctx.database().ref(m).update({
+        sealed: { 1: { p0: "A", p1: "E" } }, started: { 1: started }, results: { 1: { winner: "p0", endedAt: ended } }
+    }));
+    const post = { mode: "single", timestamp: ended, durationMs: ended - started,
+        tournament: { code: "ABCDEF23", key: code, room: "room1", title: "Copa", round: 1, fight: "1" },
+        participants: [{ name: "Ana", hero: "A", colorClass: "player-1", won: true },
+            { name: "Bia", hero: "E", colorClass: "player-2", won: false }],
+        combats: [{ round: 1, p1Hero: "A", p2Hero: "E", winnerName: "Ana", durationMs: ended - started }] };
+    const id = "tv2_abcdef23_room1_1", live = "tournamentLiveV2/" + code + "/r1m0";
+    await assertSucceeds(get(a, "posts/" + id));
+    await assertSucceeds(set(a, "posts/" + id, post));
+    await assertFails(set(stranger, "posts/" + id, { ...post, durationMs: 123 }));
+    await assertSucceeds(set(stranger, "posts/" + id + "/comments/c1", { name: "C", text: "Legal", timestamp: ended }));
+    await assertSucceeds(a.ref(live).update({ state: "finished", fightNo: 1, scoreA: 1, scoreB: 0,
+        ["history/1"]: { winner: "p0", heroA: "A", heroB: "E", durationMs: ended - started } }));
+    await assertFails(set(stranger, live + "/scoreA", 2));
+});
+test("administrador autorizado cria e corrige configurações", async () => {
+    const admin = db("admin", "admin@example.org"), stranger = db("fake", "fake@example.org");
+    const meta = { ownerUid: "admin", revision: 1, status: "setup", title: "Outra", players: { p0: { name: "Ana", generation: "1" } } };
+    await assertSucceeds(set(admin, "tournamentsV2/abcde234/meta", meta));
+    await assertFails(set(stranger, "tournamentsV2/abcde235/meta", { ...meta, ownerUid: "fake" }));
+    await assertSucceeds(admin.ref("tournamentsV2/abcde234/meta").update({ revision: 2, title: "Editada" }));
+    await assertFails(admin.ref("tournamentsV2/abcde234/meta").update({ revision: 2, title: "Inválida" }));
 });
