@@ -50,15 +50,14 @@
     return (h ? pad(h) + ":" : "") + pad(Math.floor(sec / 60) % 60) + ":" + pad(sec % 60);
   }
   async function api(action, data = {}) {
-    const project = typeof firebaseConfig !== "undefined" ? firebaseConfig.projectId : "";
-    const url = window.TOURNAMENT_API_URL || (project && "https://us-central1-" + project + ".cloudfunctions.net/tournamentApi");
-    if (!url) throw Error("Configure o servidor de torneios no Firebase.");
-    const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 25000);
+    const url = window.TOURNAMENT_API_URL;
+    if (!url) throw Error("Configure o endereço do servidor gratuito em tournament-config.js.");
+    const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 65000);
     try {
       const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ data: { action, ...data } }), signal: controller.signal });
+        body: JSON.stringify({ action, ...data }), signal: controller.signal });
       let body;
-      try { body = await res.json(); } catch (_) { throw Error("Servidor de torneios indisponível. Confira a configuração do Firebase."); }
+      try { body = await res.json(); } catch (_) { throw Error("O servidor de torneios não respondeu corretamente."); }
       if (!res.ok || body.error) throw Error(body.error?.message || "Não foi possível concluir a operação.");
       return body.result;
     } catch (e) {
@@ -82,8 +81,8 @@
   function startTimers() {
     clearInterval(poll); clearInterval(tick);
     poll = setInterval(() => {
-      if (dialog.open && state.screen === "tournament" && !busy) refresh(false).catch(() => {});
-    }, 6000);
+      if (!document.hidden && dialog.open && state.screen === "tournament" && !busy) refresh(false).catch(() => {});
+    }, 20000);
     tick = setInterval(() => {
       dialog.querySelectorAll("[data-t-start]").forEach(node => {
         node.textContent = duration(Date.now() - Number(node.dataset.tStart));
@@ -136,7 +135,7 @@
         names.append(field("Jogador " + (i + 1), name));
       }
     }
-    const password = input("password", "", "Senha de administrador do site"); password.autocomplete = "current-password"; password.required = true;
+    const password = input("password", "", "Senha de administrador dos torneios"); password.autocomplete = "current-password"; password.required = true; password.minLength = 12; password.maxLength = 128;
     const heroSection = card("Personagens disponíveis");
     const search = input("search", "", "Pesquisar personagem");
     const grid = el("div", "t-hero-grid"), counter = el("p", "t-help");
@@ -166,7 +165,7 @@
     form.append(field("Nome do torneio", name), field("Data e horário", date), field("Formato dos confrontos", mode), field("Sistema do torneio", elimination), swissField,
       field("Personagens", heroMode),
       field("Quantidade de jogadores", count), names, el("p", "t-help", "Os nomes poderão registrar uma senha ao entrar."),
-      heroSection, field("Senha de administrador", password), actions(submit, btn("Voltar", menu, "t-secondary")));
+      heroSection, field("Senha de administrador dos torneios", password), actions(submit, btn("Voltar", menu, "t-secondary")));
     form.addEventListener("submit", e => {
       e.preventDefault(); run(async () => {
         const result = await api("create", { title: name.value, date: new Date(date.value).getTime(), mode: mode.value, elimination: elimination.value,
@@ -217,8 +216,9 @@
     }
   }
   async function command(action, extra = {}) {
-    await api(action, { ...credentials(), ...extra });
+    const result = await api(action, { ...credentials(), ...extra });
     await refresh(true);
+    if (result.publicationPending) message("Resultado salvo. O administrador pode reenviar a publicação pendente.");
   }
   function shareLink() {
     const url = new URL(window.location.href); url.search = ""; url.hash = "";
@@ -311,8 +311,8 @@
           () => resultCorrection(v, m, f), "t-secondary"))));
         section.append(actions(btn("Reiniciar confronto", () => run(async () => {
           if (!window.confirm("Reiniciar este confronto e remover as rodadas posteriores? Os resultados afetados sairão do feed.")) return;
-          await api("resetMatch", { ...credentials(), revision: v.revision, matchId: m.id });
-          screen("tournament", "Torneio"); await refresh(true); message("Confronto reiniciado.");
+          const result = await api("resetMatch", { ...credentials(), revision: v.revision, matchId: m.id });
+          screen("tournament", "Torneio"); await refresh(true); message(result.publicationPending ? "Confronto reiniciado. Reenvie a publicação pendente pelo acesso admin." : "Confronto reiniciado.");
         }), "t-secondary")));
       });
       content.append(section);
@@ -344,8 +344,8 @@
         const ms = time.value === initial ? f.durationMs : parseDuration(time.value);
         if (ms === null) throw Error("Informe um tempo válido de até 7 dias.");
         if (!window.confirm("Salvar esta correção? Se o vencedor mudar, rodadas posteriores serão removidas.")) return;
-        await api("correctResult", { ...credentials(), revision: v.revision, matchId: m.id, fightNo: f.number, winnerId: winner.value, durationMs: ms });
-        screen("tournament", "Torneio"); await refresh(true); message("Resultado corrigido.");
+        const result = await api("correctResult", { ...credentials(), revision: v.revision, matchId: m.id, fightNo: f.number, winnerId: winner.value, durationMs: ms });
+        screen("tournament", "Torneio"); await refresh(true); message(result.publicationPending ? "Correção salva. Reenvie a publicação pendente pelo acesso admin." : "Resultado corrigido.");
       });
     });
     content.append(form);
@@ -376,8 +376,8 @@
     form.addEventListener("submit", e => {
       e.preventDefault(); run(async () => {
         if (!window.confirm("Reiniciar os confrontos alterados e remover as rodadas posteriores?")) return;
-        await api("correctPairs", { ...credentials(), revision: v.revision, round: round.number, pairs });
-        screen("tournament", "Torneio"); await refresh(true); message("Confrontos corrigidos.");
+        const result = await api("correctPairs", { ...credentials(), revision: v.revision, round: round.number, pairs });
+        screen("tournament", "Torneio"); await refresh(true); message(result.publicationPending ? "Correção salva. Reenvie a publicação pendente pelo acesso admin." : "Confrontos corrigidos.");
       });
     });
     content.append(form);
@@ -401,9 +401,9 @@
   function adminLogin(v) {
     screen("adminLogin", "Acesso de administrador");
     const form = el("form", "t-form"), pass = input("password"), key = input("password");
-    pass.required = true; pass.autocomplete = "current-password"; key.required = true; key.autocomplete = "off";
+    pass.required = true; pass.minLength = 12; pass.maxLength = 128; pass.autocomplete = "current-password"; key.required = true; key.autocomplete = "off";
     const submit = el("button", "", "Entrar como administrador"); submit.type = "submit";
-    form.append(field("Senha de administrador do site", pass), field("Chave do criador", key), actions(submit, btn("Voltar", () => {
+    form.append(field("Senha de administrador dos torneios", pass), field("Chave do criador", key), actions(submit, btn("Voltar", () => {
       screen("tournament", "Torneio"); renderTournament(v);
     }, "t-secondary")));
     form.addEventListener("submit", e => { e.preventDefault(); run(async () => {
@@ -620,7 +620,7 @@
       }
     }, "t-danger")));
     if (v.admin) content.append(actions(btn("Reenviar resultados pendentes", () => run(async () => {
-      const r = await api("republish", credentials()); message(r.published + " resultado(s) reenviado(s).");
+      const r = await api("republish", credentials()); message(r.published + " resultado(s) reenviado(s)." + (r.pending ? " Ainda há resultados pendentes. Tente novamente." : ""));
     }), "t-secondary")));
   }
   function rosterLogin(v) {
@@ -643,7 +643,7 @@
   $("btn-go-tournament").addEventListener("click", () => launch("menu"));
   async function updateLive() {
     const live = $("live-rooms-dialog"), block = $("live-tournaments-block");
-    if (!live?.open || !block || liveBusy) return;
+    if (document.hidden || !live?.open || !block || liveBusy) return;
     liveBusy = true; const list = $("live-tournaments-list");
     try {
       const data = await api("list");
@@ -697,7 +697,7 @@
   if (live) {
     new MutationObserver(() => {
       clearInterval(livePoll);
-      if (live.open) { updateLive(); livePoll = setInterval(updateLive, 15000); }
+      if (live.open) { updateLive(); livePoll = setInterval(updateLive, 30000); }
     }).observe(live, { attributes: true, attributeFilter: ["open"] });
     setInterval(() => {
       if (live.open) live.querySelectorAll("[data-t-start]").forEach(n => { n.textContent = duration(Date.now() - Number(n.dataset.tStart)); });

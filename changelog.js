@@ -25,7 +25,7 @@ const CHANGELOG = {
         },
         {
             version: 'V0.9.9',
-            rev: 12, // aumente este número para a janela aparecer de novo para quem já viu esta versão
+            rev: 13, // aumente este número para a janela aparecer de novo para quem já viu esta versão
             items: [
                 { icon: '🏆', text: 'Torneios pelo botão Torneio, com senha, confrontos manuais e modos de eliminação normal, dupla e suíço.' },
                 { icon: '🎲', text: 'Personagens fixos ou sorteados por rodada. Ao vivo mostra quem já sorteou.' },
