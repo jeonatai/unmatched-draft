@@ -90,3 +90,15 @@ textarea.t-input { min-height: 100px; resize: vertical; }
 .t-live-delete-form p { margin: 0; color: #bac5d4; font-size: 13px; }
 .t-live-delete-form .t-live-delete-error { color: #ff9ba5; }
 #live-tournaments-block button.t-danger { color: #ffabb4; background: #38262d; border: 1px solid #75424d; }
+.t-podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: clamp(5px, 2vw, 14px); padding: 25px 8px 8px; border-radius: 12px; background: radial-gradient(ellipse at 50% 100%, #76572155, transparent 65%), repeating-conic-gradient(from 0deg at 50% 100%, #e5b6570d 0deg 8deg, transparent 8deg 18deg), #191d25; }
+.t-podium-place { display: grid; justify-items: center; align-content: end; gap: 6px; min-width: 0; text-align: center; }
+.t-podium-medal { font-size: clamp(25px, 5vw, 44px); line-height: 1; filter: drop-shadow(0 3px 7px #0008); }
+.t-podium-name { color: #f1f2f6; font-size: clamp(12px, 2.5vw, 16px); overflow-wrap: anywhere; }
+.t-podium-caption { color: #bac5d4; font-size: 11px; }
+.t-podium-step { display: grid; place-items: start center; width: 100%; padding-top: 10px; border: 1px solid var(--podium-edge); border-radius: 10px 10px 4px 4px; background: linear-gradient(160deg, #ffffff25, transparent 35%), linear-gradient(160deg, var(--podium-light), var(--podium-dark)); box-shadow: inset 0 3px 0 #ffffff35, 0 4px 8px #0006; color: #fff; font-size: clamp(19px, 4vw, 30px); font-weight: 800; text-shadow: 0 2px 4px #0009; }
+.t-podium-1 { --podium-light: #b28228; --podium-dark: #554018; --podium-edge: #e7b94b; }
+.t-podium-2 { --podium-light: #79889b; --podium-dark: #404b5d; --podium-edge: #aab7c9; }
+.t-podium-3 { --podium-light: #a36237; --podium-dark: #583524; --podium-edge: #d28b57; }
+.t-podium-1 .t-podium-step { height: 100px; }
+.t-podium-2 .t-podium-step { height: 75px; }
+.t-podium-3 .t-podium-step { height: 55px; }

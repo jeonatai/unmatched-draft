@@ -45,6 +45,7 @@ test("somente o dono lê a sala completa, jogadores leem seus personagens", asyn
     await assertFails(get(stranger, base + "/schedule"));
     await assertFails(set(a, base + "/meta/status", "finished"));
 });
+
 test("cadastro verifica identidade e impede tomar o nome de outra pessoa", async () => {
     await env.withSecurityRulesDisabled(ctx => ctx.database().ref(base + "/members/p0").remove());
     await env.withSecurityRulesDisabled(ctx => ctx.database().ref(base + "/uids/u0").remove());
@@ -52,6 +53,28 @@ test("cadastro verifica identidade e impede tomar o nome de outra pessoa", async
     await assertFails(set(imposter, base + "/members/p0", "fake"));
     await assertSucceeds(a.ref().update({ [base + "/members/p0"]: "u0", [base + "/uids/u0"]: "p0" }));
     await assertFails(set(imposter, base + "/members/p0", "fake"));
+});
+test("escolha da semifinal exige a vez, o histórico e heróis únicos", async () => {
+    await env.withSecurityRulesDisabled(ctx => ctx.database().ref(base).update({
+        "members/p2": "u2", "members/p3": "u3", "uids/u2": "p2", "uids/u3": "p3",
+        semifinalDraft: { public: { status: "picking", order: ["p0","p1","p2","p3"] },
+            options: { p0:{count:1,heroes:{h0:"A"}}, p1:{count:1,heroes:{h0:"A"}},
+                p2:{count:1,heroes:{h1:"B"}}, p3:{count:0} } }
+    }));
+    const a=db("u0"), b=db("u1"), c=db("u2"), d=db("u3"), stranger=env.unauthenticatedContext().database();
+    const path=base + "/semifinalDraft", pick=id => path + "/public/picks/" + id;
+    await assertSucceeds(get(stranger,path + "/public"));
+    await assertFails(get(a,path + "/options/p1"));
+    await assertFails(set(stranger,pick("p0"),"h0"));
+    await assertFails(set(b,pick("p1"),"h0"));
+    await assertFails(set(a,pick("p0"),"h1"));
+    await assertFails(set(a,pick("p0"),"-"));
+    await assertSucceeds(set(a,pick("p0"),"h0"));
+    await assertFails(set(a,pick("p0"),"h1"));
+    await assertFails(set(b,pick("p1"),"h0"));
+    await assertSucceeds(set(b,pick("p1"),"-"));
+    await assertSucceeds(set(c,pick("p2"),"h1"));
+    await assertSucceeds(set(d,pick("p3"),"-"));
 });
 test("escolhas privadas, resultado imutável e publicação no feed", async () => {
     const a = db("u0"), b = db("u1"), m = base + "/matches/room1";

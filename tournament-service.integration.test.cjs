@@ -23,6 +23,14 @@ const apps = ["tournament-admin-v2", "tournament-player-v2", "tournament-probe-v
 require("./tournament-firebase.js");
 const F = global.TournamentFirebase;
 let env, adminUid;
+async function completeInitialSemifinal(code) {
+    const b = await F.bundle(code);
+    for (const pid of b.semifinalDraft.public.order) {
+        await F.playerLogout(); await F.playerLogin(code, pid, "Senha-" + pid + "-123");
+        await F.chooseSemifinal(code, pid, "-");
+    }
+    await F.completeSemifinalDraft(code);
+}
 before(async () => {
     env = await initializeTestEnvironment({ projectId: "demo-tournament",
         database: { rules: JSON.stringify(merge.merge({ rules: { ".read": true, ".write": true } }, fragment, merge.legacy)) } });
@@ -49,7 +57,7 @@ test("final e 3º lugar usam os heróis da semifinal quando o administrador esco
         await F.playerLogout(); await F.playerLogin(code, pid, "Senha-" + pid + "-123");
         if (draw) await F.draw(code, pid, draw);
     }
-    for (const pid of ["p0", "p1", "p2", "p3"]) await login(pid, "sf1");
+    await completeInitialSemifinal(code);
     await F.start(code); await F.startRound(code);
     await F.setPlayoffHeroMode(code, "semifinal");
     for (const pid of ["p0", "p1", "p2", "p3"]) {
@@ -66,7 +74,7 @@ test("final e 3º lugar usam os heróis da semifinal quando o administrador esco
     assert.equal(b.meta.podiumRound, 2);
     for (const [key, placement] of [["m0", "final"], ["m1", "third"]]) {
         const p = b.schedule[2][key];
-        assert.equal(p.placement, placement); assert.equal(b.matches[p.room].spec.poolRound, "sf1");
+        assert.equal(p.placement, placement); assert.equal(b.matches[p.room].spec.poolRound, "sd1");
     }
     await assert.rejects(F.setPlayoffHeroMode(code, "round"));
     await F.startRound(code);
@@ -79,19 +87,16 @@ test("formato próprio da semifinal pode ser alterado antes do início", async (
     await F.pair(code, [["p0", "p1"], ["p2", "p3"]]);
     await F.setPlayoffHeroMode(code, "round");
     let b = await F.bundle(code);
-    assert.equal(b.matches[b.schedule[1].m0.room].spec.poolRound, "sf1");
+    assert.equal(b.matches[b.schedule[1].m0.room].spec.poolRound, "sd1");
     await F.setPlayoffHeroMode(code, "inherit");
     for (const format of ["single4", "single4ban", "bestof3ban"]) {
         await F.setSemifinalFormat(code, format);
         b = await F.bundle(code); const spec = b.matches[b.schedule[1].m0.room].spec;
-        assert.equal(spec.poolRound, "sf1");
+        assert.equal(spec.poolRound, "sd1");
         assert.equal(spec.mode, format === "bestof3ban" ? "bestof3" : "single");
         assert.equal(spec.ban, format !== "single4");
     }
-    for (const pid of ["p0", "p1", "p2", "p3"]) {
-        await F.playerLogout(); await F.playerLogin(code, pid, "Senha-" + pid + "-123");
-        await F.draw(code, pid, "sf1");
-    }
+    await completeInitialSemifinal(code);
     await F.start(code); await F.startRound(code);
     await assert.rejects(F.setSemifinalFormat(code, "single4"));
     await F.playerLogout(); await F.playerLogin(code, "p0", "Senha-p0-123");

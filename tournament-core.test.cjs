@@ -29,9 +29,10 @@ for (const heroMode of ["fixed", "round"]) for (const semifinalFormat of ["besto
         const s = S.create(input({ poolSize: 2, heroMode, semifinalFormat, roundExecution: "parallel" }), heroes), random = rng();
         S.prepare(s, [["p0", "p1"], ["p2", "p3"]], random);
         assert.equal(s.meta.semifinalRound, 1);
-        const semifinal = S.currentPairs(s), pools = s.pools.sf1;
+        S.autoSemifinal(s, random);
+        const semifinal = S.currentPairs(s), pools = s.pools.sd1;
         assert.equal(new Set(Object.values(pools).flat()).size, 16);
-        if (heroMode === "fixed") for (const id of Object.keys(pools)) assert.deepEqual(pools[id].slice(0, 2), s.pools[1][id]);
+        assert.equal(s.semifinalDraft.public.status, "ready");
         for (const p of semifinal) {
             const spec = s.matches[p.room].spec;
             assert.equal(spec.mode, semifinalFormat === "bestof3ban" ? "bestof3" : "single");
@@ -74,6 +75,7 @@ for (const elimination of ["single", "double", "swiss"]) for (const playoffHeroM
         if (elimination === "swiss") { S.prepare(s, [["p0","p1"],["p2","p3"]], random); finish(); }
         S.prepare(s, [["p0","p1"],["p2","p3"]], random, elimination === "double");
         const semiRound = s.meta.semifinalRound, semiKey = C.roundPool(s.meta, semiRound);
+        S.autoSemifinal(s, random);
         const semiPool = structuredClone(s.pools[semiKey]);
         finish();
         const a = S.analyze(s); assert.equal(a.nextStage, "final"); assert(!a.finished);
@@ -93,6 +95,51 @@ test("sorteio distribui sem repetição e respeita exclusões", () => {
     const pool = C.deal(m, Object.keys(m.players), rng()), all = Object.values(pool).flat();
     assert.equal(all.length, 16); assert.equal(new Set(all).size, 16); assert(!all.includes(heroes[0]));
     assert.throws(() => C.create(input({ excluded: heroes.slice(0, 60) }), "admin", heroes));
+});
+test("semifinal registra heróis jogados, desempata por moeda e respeita a prioridade", () => {
+    const m = C.create(input({ elimination: "swiss", swissRounds: 2 }), "admin", heroes);
+    const [A,B,D,E,F,G,H] = heroes;
+    const schedule = { 1: { m0: { a:"p0", b:"p1", room:"a" }, m1: { a:"p2", b:"p3", room:"b" } },
+        2: { m0: { a:"p0", b:"p2", room:"c" }, m1: { a:"p1", b:"p3", room:"d" } } };
+    const match = (a,b,w,x,y) => ({ spec: { a,b,mode:"single" }, sealed: { 1: { [a]:x, [b]:y } },
+        results: { 1: { winner:w, endedAt:100 } } });
+    const matches = { a:match("p0","p1","p0",A,B), b:match("p2","p3","p2",D,E),
+        c:match("p0","p2","p0",F,G), d:match("p1","p3","p1",A,H) };
+    const pools = { 1: { p0:[A,heroes[10]], p1:[B,heroes[11]], p2:[D], p3:[E] },
+        2: { p0:[F], p1:[A], p2:[G], p3:[H] } };
+    const draft = C.createSemifinalDraft(m, schedule, matches, pools, ["p0","p1","p2","p3"], 3, () => 0);
+    assert.deepEqual(draft.public.order, ["p0","p1","p2","p3"]);
+    assert.deepEqual(draft.public.seeds.p1, { points:1, losses:1 });
+    assert.equal(draft.public.coins.length, 1);
+    assert.equal(draft.history.players.p0.draws.r1.heroes[1], heroes[10]);
+    assert(!Object.values(draft.options.p0.heroes).includes(heroes[10]));
+    assert.throws(() => C.pickSemifinal(draft, "p1", "h0"));
+    C.pickSemifinal(draft, "p0", "h0");
+    assert.throws(() => C.pickSemifinal(draft, "p1", "h0"));
+    C.pickSemifinal(draft, "p1", "h1"); C.pickSemifinal(draft, "p2", "h2"); C.pickSemifinal(draft, "p3", "h3");
+    const pool = C.finishSemifinalDraft(m, draft, rng());
+    assert.deepEqual(Object.values(pool).map(x => x.length), [4,4,4,4]);
+    assert.equal(new Set(Object.values(pool).flat()).size, 16);
+    assert.equal(pool.p0[0], A); assert.equal(pool.p1[0], B);
+});
+test("jogador sem herói disponível pode seguir para o sorteio de quatro", () => {
+    const m = C.create(input({}), "admin", heroes);
+    const d = { public: { status:"picking", order:["p0","p1","p2","p3"], picks:{} }, options: {
+        p0:{ heroes:{ h0:heroes[0] } }, p1:{ heroes:{ h0:heroes[0] } }, p2:{ heroes:{} }, p3:{ heroes:{} } } };
+    C.pickSemifinal(d,"p0","h0"); assert.throws(() => C.pickSemifinal(d,"p1","h0"));
+    for (const p of ["p1","p2","p3"]) C.pickSemifinal(d,p,"-");
+    const pool = C.finishSemifinalDraft(m,d,rng());
+    assert.equal(new Set(Object.values(pool).flat()).size,16); assert.equal(pool.p1.length,4);
+});
+test("a prioridade usa menos confrontos perdidos antes da moeda", () => {
+    const m = C.create(input({ names:["A","B","C","D","E"] }), "admin", heroes);
+    const schedule = { 1:{ m0:{a:"p0",b:"p2",room:"a"}, m1:{a:"p1",b:"p3",room:"b"} },
+        2:{ m0:{a:"p0",b:"p4",room:"c"} } };
+    const match = (a,b,w) => ({ spec:{a,b,mode:"bestof3"}, results:{1:{winner:w},2:{winner:w}} });
+    const matches = { a:match("p0","p2","p0"), b:match("p1","p3","p1"), c:match("p0","p4","p4") };
+    const seed = C.seedSemifinal(m,schedule,matches,["p0","p1","p2","p3"],3,() => 0);
+    assert.equal(seed.order[0],"p1"); assert.equal(seed.order[1],"p0");
+    assert.deepEqual(seed.seeds.p0,{points:1,losses:1});
 });
 test("o vencedor não pode reutilizar seu herói, o perdedor pode", () => {
     const spec = { a: "p0", b: "p1", mode: "bestof3", ban: false };

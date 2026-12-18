@@ -48,11 +48,15 @@
         const semi = C.isSemifinal(s.meta, a.current ? a : null, pairs, markedSemifinal);
         if (semi) {
             s.meta.semifinalRound = round;
-            if (pairs.length === 2 && pairs.every(p => p[1])) s.meta.podiumRound = round + 1;
+            if (pairs.length === 2 && pairs.every(p => p[1])) {
+                s.meta.podiumRound = round + 1; s.meta.semifinalDraftVersion = 1;
+                s.semifinalDraft = C.createSemifinalDraft(s.meta, s.schedule, s.matches, s.pools, pairs.flat(), round, random);
+            }
         }
         if (a.nextStage === "final" && a.podium) { s.meta.semifinalRound = a.podium.round; s.meta.podiumRound = round; }
         const prepared = C.preparePool(s.meta, round, pairs.flat().filter(Boolean), s.pools, s.revealed, random);
-        s.pools[prepared.key] = prepared.pool; s.revealed[prepared.key] = prepared.flags;
+        if (prepared.pool) s.pools[prepared.key] = prepared.pool;
+        s.revealed[prepared.key] = prepared.flags;
         const format = C.formatFor(s.meta, semi);
         pairs.forEach(([p, q], i) => {
             if (!q) { map["m" + i] = { a: p }; return; }
@@ -65,6 +69,20 @@
         s.schedule[round] = map; s.meta.round = round;
         return log(s, C.roundLabel(s.meta, round) + " preparada.");
     }
+    function pickSemifinal(s, pid, key) { C.pickSemifinal(s.semifinalDraft, pid, key); return log(s, s.meta.players[pid].name + " escolheu na semifinal."); }
+    function finishSemifinal(s, random = C.randomInt) {
+        const d = s.semifinalDraft, pool = C.finishSemifinalDraft(s.meta, d, random), key = "sd" + d.round;
+        s.pools[key] = pool; s.revealed[key] = Object.fromEntries(d.public.order.map(id => [id, true]));
+        d.public.status = "ready"; return log(s, "Heróis restantes sorteados para as semifinais.");
+    }
+    function autoSemifinal(s, random = C.randomInt) {
+        const d = s.semifinalDraft;
+        while (C.draftTurn(d)) {
+            const pid = C.draftTurn(d), keys = Object.keys(C.draftOptions(d, pid));
+            pickSemifinal(s, pid, keys.length ? keys[random(keys.length)] : "-");
+        }
+        return finishSemifinal(s, random);
+    }
     function reveal(s, pid) {
         const a = analyze(s), r = poolRound(s, Math.max(1, a.current));
         C.assert(s.pools[r]?.[pid], "Jogador sem sorteio nesta rodada.");
@@ -72,12 +90,14 @@
         return log(s, s.meta.players[pid].name + " revelou os personagens.");
     }
     function revealAll(s) {
+        if (s.semifinalDraft?.public?.status === "picking") autoSemifinal(s);
         const a = analyze(s), r = poolRound(s, Math.max(1, a.current));
         s.revealed[r] ||= {};
         Object.keys(s.pools[r] || {}).forEach(p => { s.revealed[r][p] = true; });
         return log(s, "Personagens revelados nesta rodada.");
     }
     function beginRound(s, now = Date.now(), room = null) {
+        C.assert(s.semifinalDraft?.public?.status !== "picking", "Conclua as escolhas das semifinais.");
         const a = analyze(s), pairs = currentPairs(s).filter(p => p.room);
         C.assert(a.current && pairs.length, "Defina os confrontos primeiro.");
         const available = C.startable(s.meta, pairs, s.matches);
@@ -156,5 +176,5 @@
         return s;
     }
     return { create, analyze, currentPairs, poolRound, suggested, prepare, reveal, revealAll, beginRound, choice, choose,
-        startReady, autoDraft, report, next, round };
+        pickSemifinal, finishSemifinal, autoSemifinal, startReady, autoDraft, report, next, round };
 });

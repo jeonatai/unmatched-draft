@@ -40,6 +40,22 @@
         if ((!denied(rootRead) || !denied(rootWrite)) && !legacyKeys.length)
             throw Error("Há acesso na raiz. Informe as pastas antigas após revisar o banco.");
         const reserved = ["tournamentsV2", "tournamentAdminsV2", "tournamentIndexV2", "tournamentLiveV2"];
+        // Uma instalação anterior pode ser atualizada sem alterar regras das outras áreas.
+        if (reserved.some(k => r[k])) {
+            const canonical = v => Array.isArray(v) ? v.map(canonical) : v && typeof v === "object" ?
+                Object.fromEntries(Object.keys(v).sort().map(k => [k, canonical(v[k])])) : v;
+            const same = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+            const oldTournament = r.tournamentsV2?.$code, newTournament = fragment.rules.tournamentsV2?.$code;
+            const withoutDraft = v => { const copy = JSON.parse(JSON.stringify(v || {})); delete copy.semifinalDraft; return copy; };
+            if (!denied(rootRead) || !denied(rootWrite) || !oldTournament || !newTournament ||
+                !same(withoutDraft(oldTournament), withoutDraft(newTournament)) ||
+                !same({ ...r.tournamentsV2, $code: null }, { ...fragment.rules.tournamentsV2, $code: null }) ||
+                reserved.slice(1).some(k => !same(r[k], fragment.rules[k])) ||
+                (oldTournament.semifinalDraft && !same(oldTournament.semifinalDraft, newTournament.semifinalDraft)))
+                throw Error("As regras de torneio existentes foram personalizadas. Revise-as manualmente.");
+            r.tournamentsV2 = fragment.rules.tournamentsV2;
+            return out;
+        }
         if (legacyKeys.some(k => !/^[A-Za-z0-9_-]+$/.test(k) || reserved.includes(k)))
             throw Error("Há uma pasta antiga inválida ou reservada.");
         delete r[".read"]; delete r[".write"];

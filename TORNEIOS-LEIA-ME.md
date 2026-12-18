@@ -14,6 +14,8 @@ Os torneios usam Firebase Authentication e Realtime Database. Não é necessári
 
 O arquivo firebase-tournament-rules.fragment.json contém somente as regras novas. Publicá-lo sozinho substituiria as regras antigas do site. A página de configuração mescla as regras e mantém o texto preenchido no navegador.
 
+Para atualizar um torneio já configurado, repita os passos 5 e 6 com as regras atuais. A página reconhece a instalação anterior e atualiza a área de torneios quando as demais regras de torneio correspondem ao modelo. Regras personalizadas exigem revisão manual.
+
 Se as regras antigas permitiam leitura ou escrita na raiz, a página transfere essas permissões às pastas antigas informadas. Verifique a lista completa de pastas usadas pelo site. Isso mantém o funcionamento anterior e permite que as áreas privadas do torneio tenham regras próprias. As permissões antigas continuam com o mesmo nível de acesso.
 
 Depois de publicar as regras, confira o site e faça um torneio pequeno com duas contas em dispositivos diferentes. Verifique também as salas normais, o feed e os comentários. Se o site usar regras específicas para heroStats ou posts, elas precisam permitir as operações que o site já realizava. O painel do torneio avisa quando a publicação de resultados estiver pendente.
@@ -23,6 +25,10 @@ Depois de publicar as regras, confira o site e faça um torneio pequeno com duas
 Abra Torneio → Criar torneio e entre com o e-mail e a senha da conta administradora autorizada. A senha do administrador do torneio é validada pelo Firebase Authentication. A senha antiga do site está no código público e não é uma proteção segura para os dados privados do torneio.
 
 Escolha os participantes, a data, os personagens disponíveis e o formato. No 1v1 com quatro personagens, cada jogador escolhe um. Se ativar o banimento, cada jogador salva um personagem e bane um personagem do adversário. No Melhor de 3 com banimento, cada jogador salva e escolhe um segundo personagem. Um herói que venceu um combate não pode ser usado novamente na mesma série.
+
+Antes das semifinais, os quatro participantes escolhem um herói que já jogaram, em ordem de pontos e, depois, de menos confrontos perdidos. Persistindo o empate, a ordem é sorteada por moeda. Um herói escolhido sai das opções dos demais. Quem não tiver heróis anteriores disponíveis segue sem pré-escolha. Depois, os heróis restantes são sorteados sem repetição até cada semifinalista ter quatro. São necessários pelo menos 16 heróis disponíveis para as semifinais.
+
+O painel do administrador oferece **Baixar histórico JSON**, com os sorteios registrados, os heróis efetivamente jogados e as escolhas e desempates das semifinais. Ao fim, o pódio mostra campeão, vice e terceiro lugar.
 
 O administrador define os confrontos manualmente, inicia o torneio e acompanha os códigos internos dos confrontos. Os participantes entram pelo código do torneio, escolhem seu nome e cadastram uma senha na primeira vez. Quem cadastrar primeiro fica associado àquele nome. Compartilhe o código apenas com o grupo e oriente cada pessoa a cadastrar seu nome. O administrador pode redefinir o acesso de um jogador.
 

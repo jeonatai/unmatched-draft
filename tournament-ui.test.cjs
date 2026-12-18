@@ -66,7 +66,7 @@ test("interface do simulador permite escolher pares, revelar e iniciar juntos", 
 
 test("definição de confronto avisa ao escolher um reencontro e atualiza a indicação", async () => {
     const meta = C.create({ title: "Copa", date: 1000, names: ["Ana", "Bia", "Caio", "Dani"],
-        mode: "single", poolSize: 2, elimination: "double", heroMode: "round" }, "admin", Array.from({ length: 12 }, (_, i) => "H" + i));
+        mode: "single", poolSize: 2, elimination: "double", heroMode: "round" }, "admin", Array.from({ length: 16 }, (_, i) => "H" + i));
     meta.status = "running"; meta.round = 1;
     const schedule = { 1: { m0: { a: "p0", b: "p1", room: "one" }, m1: { a: "p2", b: "p3", room: "two" } } };
     const matches = { one: { results: { 1: { winner: "p0" } } }, two: { results: { 1: { winner: "p2" } } } };

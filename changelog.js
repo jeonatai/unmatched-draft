@@ -11,8 +11,9 @@ const CHANGELOG = {
     versions: [
         {
             version: 'V0.9.9.4',
-            rev: 4, // reúne as novidades das versões 0.9.9.4 a 0.9.9.7
+            rev: 5, // reúne as novidades dos torneios
             items: [
+                { icon: '🏆', text: 'Pódio ilustrado do 1º ao 3º lugar. Nas semifinais, a prioridade de escolha segue pontos, derrotas e moeda. Cada jogador escolhe um herói já jogado e recebe os demais sem repetição. O admin pode baixar o histórico em JSON.' },
                 { icon: '🏆', text: 'O suíço classifica os quatro melhores para as semifinais e a final. O administrador define os confrontos e decide empates na última vaga.' },
                 { icon: '📊', text: 'A classificação usa pontos. Em todos os sistemas, o administrador escolhe confrontos simultâneos ou um por vez.' },
                 { icon: '🧪', text: 'O simulador permite definir pares, revelar e escolher personagens e registrar vitórias. Também aceita nome e exclusões dentro do limite disponível.' },

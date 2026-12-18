@@ -36,6 +36,11 @@
             try { await probe.set(true); await probe.remove(); }
             catch (e) { if (permission(e)) writeDenied = true; else throw e; }
             Core.assert(readDenied && writeDenied, "As regras de segurança dos torneios ainda não estão protegidas. Configure as regras do Firebase antes de continuar.");
+            try { await db("probe").ref("tournamentsV2/__security_probe__/semifinalDraft/public").get(); }
+            catch (e) {
+                if (permission(e)) throw Error("Atualize as regras do Firebase em tournament-setup.html para usar as escolhas das semifinais.");
+                throw e;
+            }
         })().catch(e => { checked = null; throw e; });
         return checked;
     }
@@ -126,6 +131,7 @@
         try {
             await update("admin", {
                 [path(code) + "/pools/1"]: pools,
+                [path(code) + "/drawLog/r1v1"]: drawRecord(1, "1", pools, Object.keys(meta.players)),
                 ["tournamentIndexV2/" + code]: summary(code, meta)
             });
         } catch (e) {
@@ -145,6 +151,10 @@
         return { code, ...b };
     }
     function snapshotMatches(b) { return b.matches || {}; }
+    function drawRecord(round, key, pool, ids) {
+        return { round, pool: key, recordedAt: Date.now(), players: Object.fromEntries(ids.filter(id => pool?.[id])
+            .map(id => [id, pool[id]])) };
+    }
     function postId(code, room, n) { return "tv2_" + code + "_" + room + "_" + n; }
     function makePost(code, meta, room, record, n) {
         const spec = record.spec, r = record.results?.[n], heroes = record.sealed?.[n];
@@ -302,10 +312,12 @@
         changes[base + "/liveLinks"] = links;
         changes["tournamentLiveV2/" + code] = liveSnapshot(meta, { ...(b.schedule || {}), [round]: schedule }, records);
         const prepared = Core.preparePool(meta, round, pairs.flat().filter(Boolean), b.pools, b.drawn);
-        if (prepared.key !== "1") {
+        if (prepared.key !== "1" && prepared.pool) {
             changes[base + "/pools/" + prepared.key] = prepared.pool;
             if (Object.keys(prepared.flags).length) changes[base + "/drawn/" + prepared.key] = prepared.flags;
         }
+        if (prepared.pool) changes[base + "/drawLog/r" + round + "v" + meta.revision] =
+            drawRecord(round, prepared.key, prepared.pool, pairs.flat().filter(Boolean));
         return changes;
     }
     async function pair(raw, pairs, markedSemifinal = false) {
@@ -317,11 +329,45 @@
         const round = b.meta.status === "setup" ? 1 : b.meta.round + 1;
         const semi = Core.isSemifinal(b.meta, b.meta.status === "setup" ? null : analysis, pairs, markedSemifinal);
         const podium = semi && pairs.length === 2 && pairs.every(p => p[1]);
-        const { meta, changes } = bumpMeta(b, { round, ...(semi ? { semifinalRound: round, podiumRound: podium ? round + 1 : null } : {}),
+        const { meta, changes } = bumpMeta(b, { round, ...(semi ? { semifinalRound: round, podiumRound: podium ? round + 1 : null,
+            semifinalDraftVersion: podium ? 1 : null } : {}),
             ...(analysis.podium && analysis.nextStage === "final" ? { semifinalRound: analysis.podium.round, podiumRound: round } : {}),
             ...(Core.hasPlayoffs(b.meta) ? { swissPlayoffs: true } : {}) });
         Object.assign(changes, scheduleRound(b, meta, round, pairs, analysis));
+        if (podium) changes[path(b.code) + "/semifinalDraft"] = Core.createSemifinalDraft(meta, b.schedule || {}, b.matches || {}, b.pools || {}, pairs.flat(), round);
         await update("admin", changes);
+    }
+    async function semifinalView(raw, pid) {
+        const code = cleanCode(raw);
+        try {
+            const pub = await read("player", code, "semifinalDraft/public");
+            const options = pid ? await read("player", code, "semifinalDraft/options/" + pid) : null;
+            return pub ? { public: pub, options: options || null } : null;
+        } catch (e) {
+            if (permission(e)) throw Error("Atualize as regras do Firebase para liberar a escolha das semifinais.");
+            throw e;
+        }
+    }
+    async function chooseSemifinal(raw, pid, key) {
+        const code = cleanCode(raw);
+        await ref("player", code, "semifinalDraft/public/picks/" + pid).set(key);
+    }
+    async function completeSemifinalDraft(raw) {
+        const b = await bundle(raw), d = b.semifinalDraft;
+        Core.assert(d?.public?.status === "picking" && !Core.draftTurn(d), "Aguarde as escolhas dos quatro jogadores.");
+        const pool = Core.finishSemifinalDraft(b.meta, d), key = "sd" + d.round;
+        const flags = Object.fromEntries(d.public.order.map(id => [id, true]));
+        const { meta, changes } = bumpMeta(b);
+        const base = path(b.code);
+        changes[base + "/pools/" + key] = pool; changes[base + "/drawn/" + key] = flags;
+        changes[base + "/semifinalDraft/public/status"] = "ready";
+        changes[base + "/drawLog/r" + d.round + "v" + meta.revision] = drawRecord(d.round, key, pool, d.public.order);
+        await update("admin", changes);
+    }
+    async function downloadHistory(raw) {
+        const b = await bundle(raw);
+        return { code: b.code, title: b.meta.title, draws: b.drawLog || {},
+            current: Core.heroHistory(b.meta, b.schedule, b.matches, b.pools), semifinal: b.semifinalDraft || null };
     }
     async function start(raw) {
         const b = await bundle(raw);
@@ -379,8 +425,10 @@
         const { meta, changes } = bumpMeta(b, { semifinalFormat: value, ...(round ? { semifinalRound: round } : {}) });
         if (round && pairs.length) {
             const prepared = Core.preparePool(meta, round, pairs.flatMap(p => [p.a, p.b]), b.pools, b.drawn);
-            const pools = { ...(b.pools || {}), [prepared.key]: prepared.pool };
-            const drawn = { ...(b.drawn || {}), [prepared.key]: prepared.flags };
+            const pools = { ...(b.pools || {}) }, drawn = { ...(b.drawn || {}) };
+            if (prepared.pool) { pools[prepared.key] = prepared.pool; drawn[prepared.key] = prepared.flags; }
+            if (prepared.pool) changes[path(b.code) + "/drawLog/r" + round + "v" + meta.revision] =
+                drawRecord(round, prepared.key, prepared.pool, pairs.flatMap(p => [p.a, p.b]));
             const matches = { ...(b.matches || {}) }, assignments = { ...(b.assignments || {}) };
             const format = Core.formatFor(meta, true);
             for (const p of pairs) {
@@ -409,6 +457,8 @@
             const prepared = Core.preparePool(meta, round, pairs.flatMap(p => [p.a, p.b]), b.pools, b.drawn);
             const pools = { ...(b.pools || {}), [prepared.key]: prepared.pool };
             const drawn = { ...(b.drawn || {}), [prepared.key]: prepared.flags };
+            if (prepared.pool) changes[path(b.code) + "/drawLog/r" + round + "v" + meta.revision] =
+                drawRecord(round, prepared.key, prepared.pool, pairs.flatMap(p => [p.a, p.b]));
             const matches = { ...(b.matches || {}) }, assignments = { ...(b.assignments || {}) };
             for (const p of pairs) {
                 const m = matches[p.room];
@@ -508,25 +558,28 @@
             (Number(b.meta.semifinalRound) < round ? b.meta.semifinalRound : null));
         const podiumRound = semi ? (pairs.length === 2 && pairs.every(p => p[1]) ? round + 1 : null)
             : prior.podium && prior.nextStage === "final" ? round : (Number(b.meta.podiumRound) <= round ? b.meta.podiumRound : null);
-        const nextMeta = { ...b.meta, semifinalRound: semiRound, podiumRound }, poolRound = Core.roundPool(nextMeta, round);
+        const newDraft = semi && !!podiumRound;
+        const draftVersion = newDraft ? 1 : (semiRound && semiRound < round ? b.meta.semifinalDraftVersion || null : null);
+        const nextMeta = { ...b.meta, semifinalRound: semiRound, podiumRound, semifinalDraftVersion: draftVersion }, poolRound = Core.roundPool(nextMeta, round);
         const format = Core.formatFor(nextMeta, semi);
         const oldPairs = b.schedule[round] || {}, nextPairs = {}, assignments = {}, links = {}, live = {}, removed = [];
         for (const [key, old] of Object.entries(oldPairs)) {
             if (!old.room) continue;
             const next = pairs[Number(key.slice(1))];
             const spec = b.matches[old.room]?.spec;
-            if (!next || old.a !== next[0] || old.b !== next[1] || spec?.mode !== format.mode ||
+            if (newDraft || !next || old.a !== next[0] || old.b !== next[1] || spec?.mode !== format.mode ||
                 spec?.ban !== format.ban || spec?.poolRound !== poolRound) removed.push([old.room, b.matches[old.room]]);
         }
         await removeResults(b, [...removed.filter(([, m]) => m), ...roomsFrom(b, round + 1)]);
-        const { meta, changes } = bumpMeta(b, { round, semifinalRound: semiRound, podiumRound, status: b.meta.startedAt ? "running" : "setup", champions: null, placements: null });
+        const { meta, changes } = bumpMeta(b, { round, semifinalRound: semiRound, podiumRound, semifinalDraftVersion: draftVersion,
+            status: b.meta.startedAt ? "running" : "setup", champions: null, placements: null });
         pairs.forEach(([a, other], i) => {
             const key = "m" + i, old = oldPairs[key];
             if (!other) { nextPairs[key] = { a }; return; }
             const room = old?.room || Core.code(Core.randomInt, 10), liveId = "r" + round + "m" + i;
             const placement = prior.nextStage === "final" ? Core.pairPlacement(prior.podium, a, other) : "";
             const oldSpec = b.matches?.[room]?.spec;
-            const unchanged = old?.a === a && old?.b === other && oldSpec && oldSpec.mode === format.mode &&
+            const unchanged = !newDraft && old?.a === a && old?.b === other && oldSpec && oldSpec.mode === format.mode &&
                 oldSpec.ban === format.ban && oldSpec.poolRound === poolRound;
             const record = unchanged ? b.matches[room] : { spec: { a, b: other, round, poolRound,
                 mode: format.mode, ban: format.ban, liveId, ...(placement ? { placement } : {}) } };
@@ -540,7 +593,13 @@
                 heroA: picks[a] || null, heroB: picks[other] || null };
         });
         const prepared = Core.preparePool(meta, round, pairs.flat().filter(Boolean), t.pools, t.drawn);
-        if (prepared.key !== "1") { t.pools[prepared.key] = prepared.pool; t.drawn[prepared.key] = prepared.flags; }
+        if (newDraft) {
+            delete t.pools[prepared.key]; delete t.drawn[prepared.key];
+            changes[path(b.code) + "/semifinalDraft"] = Core.createSemifinalDraft(meta, t.schedule, t.matches, t.pools, pairs.flat(), round);
+        } else if (prepared.key !== "1" && prepared.pool) { t.pools[prepared.key] = prepared.pool; t.drawn[prepared.key] = prepared.flags; }
+        if (prepared.pool) changes[path(b.code) + "/drawLog/r" + round + "v" + meta.revision] =
+            drawRecord(round, prepared.key, prepared.pool, pairs.flat().filter(Boolean));
+        if (!semiRound || semiRound > round) changes[path(b.code) + "/semifinalDraft"] = null;
         t.schedule[round] = nextPairs;
         for (const k of ["schedule", "matches", "pools", "drawn"]) changes[path(b.code) + "/" + k] = t[k];
         changes[path(b.code) + "/assignments"] = assignments; changes[path(b.code) + "/liveLinks"] = links;
@@ -567,8 +626,9 @@
             const t = trimBundle(b, round + 1);
             t.matches[room] = updated;
             const c = bumpMeta(b, { status: "running", round, champions: null, placements: null,
-                ...(Number(b.meta.semifinalRound) > round ? { semifinalRound: null, podiumRound: null } : {}) });
+                ...(Number(b.meta.semifinalRound) > round ? { semifinalRound: null, podiumRound: null, semifinalDraftVersion: null } : {}) });
             changes = c.changes;
+            if (Number(b.meta.semifinalRound) > round) changes[path(b.code) + "/semifinalDraft"] = null;
             for (const k of ["schedule", "matches", "pools", "drawn"]) changes[path(b.code) + "/" + k] = t[k];
             const assignments = {}, links = {}, live = {};
             for (const p of Object.values(t.schedule[round] || {})) if (p.room) {
@@ -609,7 +669,7 @@
         await ref("player", code, "drawn/" + round + "/" + pid).set(true);
     }
     root.TournamentFirebase = { cleanCode, checkRules, adminLogin, adminUser, playerLogin, playerIdentity, create, read,
-        bundle, summary, pair, start, startRound, setExecution, setSemifinalFormat, setPlayoffHeroMode, finish, status, destroy, resetPassword, rename, republish, correctPairs, correctResult,
+        bundle, summary, pair, start, startRound, setExecution, setSemifinalFormat, setPlayoffHeroMode, semifinalView, chooseSemifinal, completeSemifinalDraft, downloadHistory, finish, status, destroy, resetPassword, rename, republish, correctPairs, correctResult,
         syncLive: async raw => { const b = await bundle(raw); await update("admin", { ["tournamentLiveV2/" + b.code]: liveSnapshot(b.meta, b.schedule, b.matches || {}) }); },
         openPlayer, playerAction, draw,
         adminLogout: () => auth("admin").signOut(), playerLogout: () => auth("player").signOut(),

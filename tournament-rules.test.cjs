@@ -23,7 +23,13 @@ test("mescla regras antigas sem conceder acesso amplo aos torneios", () => {
     assert(out.rules.posts.$postId[".write"].includes("!$postId.matches"));
     assert(out.rules.posts.$postId.comments.$commentId[".write"]);
     assert.deepEqual(out.rules.posts[".indexOn"], ["timestamp"]);
-    assert.throws(() => merge.merge(out, build(), merge.legacy));
+    assert.deepEqual(merge.merge(out, build(), merge.legacy), out);
+    const previous = structuredClone(out); delete previous.rules.tournamentsV2.$code.semifinalDraft;
+    previous.rules.custom = { ".read": "auth != null" };
+    assert.deepEqual(merge.merge(previous, build()).rules.custom, previous.rules.custom);
+    assert.deepEqual(merge.merge(previous, build()).rules.tournamentsV2, out.rules.tournamentsV2);
+    previous.rules.tournamentsV2.$code.meta[".write"] = true;
+    assert.throws(() => merge.merge(previous, build()));
     assert.equal(merge.parse('{"rules":{"x":{".read":"https://example.org"}}}').rules.x[".read"], "https://example.org");
 });
 class Snapshot {
@@ -96,3 +102,4 @@ test("no suíço somente o administrador inicia a rodada", () => {
         assert(!evaluate(expr, tree, "tournamentsV2/abcdef23/matches/room1/begun", 200, player, v));
     }
 });
+

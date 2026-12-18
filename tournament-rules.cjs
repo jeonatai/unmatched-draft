@@ -140,6 +140,25 @@ function build() {
     const oldBase = child(at("root", "tournamentsV2"), val(at("data", "tournament", "key")));
     const deletePost = and(auth, "data.exists()", not("newData.exists()"),
         eq(val(at(oldBase, "meta", "ownerUid")), "auth.uid"));
+    const semifinal = at(base, "semifinalDraft"), pub = at(semifinal, "public"), picks = at(pub, "picks");
+    const orderId = i => val(at(pub, "order", String(i)));
+    const priorPick = i => child(picks, orderId(i));
+    const options = child(at(semifinal, "options"), "$pid"), optionHeroes = at(options, "heroes");
+    const turn = i => and(eq(orderId(i), "$pid"), ...Array.from({ length: i }, (_, j) => exists(priorPick(j))));
+    const priorChosenOption = i => exists(child(optionHeroes, val(priorPick(i))));
+    const noOptions = i => {
+        const prior = Array.from({ length: i }, (_, j) => priorChosenOption(j));
+        return or(...Array.from({ length: 1 << i }, (_, mask) => {
+            const count = prior.filter((_, j) => mask & (1 << j)).length;
+            return and(eq(val(at(options, "count")), String(count)), ...prior.map((v, j) => mask & (1 << j) ? v : not(v)));
+        }));
+    };
+    const chooseSemifinal = immutable(and(member("$pid"), "newData.isString()",
+        or(eq(val(at(meta, "status")), lit("setup")), running), eq(val(at(pub, "status")), lit("picking")),
+        or(...[0, 1, 2, 3].map(i => and(turn(i), or(
+            and(exists(child(optionHeroes, "newData.val()")), ...[0, 1, 2, 3].map(j => "newData.val() !== " + val(priorPick(j)))),
+            and(eq("newData.val()", lit("-")), noOptions(i))
+        ))))));
     return { rules: {
         tournamentAdminsV2: { "$uid": { ".read": and(auth, eq("$uid", "auth.uid")), ".write": false } },
         tournamentsV2: { "$code": {
@@ -157,6 +176,8 @@ function build() {
                 ".write": immutable(and(member("$pid"), eq("newData.val()", "true"),
                     exists(child(child(at(base, "pools"), "$round"), "$pid"))))
             } } },
+            semifinalDraft: { public: { ".read": true, picks: { "$pid": { ".write": chooseSemifinal } } },
+                options: { "$pid": { ".read": member("$pid") } } },
             pools: { "$round": { "$pid": { ".read": or(ownPoolRead, opponentPoolRead) } } },
             assignments: { "$pid": { ".read": member("$pid") } },
             matches: { "$room": {

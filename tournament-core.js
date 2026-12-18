@@ -37,12 +37,12 @@
         if (f === "bestof3ban") return { mode: "bestof3", poolSize: 4, ban: true };
         if (f === "single4ban") return { mode: "single", poolSize: 4, ban: true };
         if (f === "single4") return { mode: "single", poolSize: 4, ban: false };
-        return { mode: meta.mode, poolSize: semifinal && meta.playoffHeroMode && meta.playoffHeroMode !== "inherit" ? 4 : meta.poolSize, ban: !!meta.ban };
+        return { mode: meta.mode, poolSize: semifinal && (meta.semifinalDraftVersion || (meta.playoffHeroMode && meta.playoffHeroMode !== "inherit")) ? 4 : meta.poolSize, ban: !!meta.ban };
     }
     function tournamentCapacity(total, players, poolSize, excluded = 0, semifinalFormat = "inherit", playoffHeroMode = "inherit") {
         const c = heroCapacity(total, players, poolSize, excluded);
         const four = semifinalFormat !== "inherit" || playoffHeroMode !== "inherit";
-        const required = Math.max(c.required, players >= 3 && four ? Math.min(4, players) * 4 : 0);
+        const required = Math.max(c.required, players >= 4 ? 16 : players >= 3 && four ? players * 4 : 0);
         return { required, available: c.available, maxExcluded: Math.max(0, total - required),
             valid: c.valid && c.available >= required && semifinalFormats.includes(semifinalFormat) && playoffHeroModes.includes(playoffHeroMode) };
     }
@@ -54,6 +54,7 @@
         return possible && (meta.elimination === "single" || marked);
     }
     function roundPool(meta, round, semifinal = Number(meta.semifinalRound) === Number(round)) {
+        if (semifinal && meta.semifinalDraftVersion) return "sd" + round;
         if (!semifinal && Number(meta.podiumRound) === Number(round)) {
             if (meta.playoffHeroMode === "semifinal") return roundPool(meta, meta.semifinalRound, true);
             if (meta.playoffHeroMode === "round") return "pf" + round;
@@ -62,9 +63,10 @@
         if (semifinal && f.poolSize > meta.poolSize) return "sf" + round;
         return meta.heroMode === "fixed" ? "1" : String(round);
     }
-    function poolNumber(key) { return Number(String(key).replace(/^(sf|pf)/, "")); }
+    function poolNumber(key) { return Number(String(key).replace(/^(sf|pf|sd)/, "")); }
     function preparePool(meta, round, ids, pools = {}, drawn = {}, random = randomInt) {
         const semi = Number(meta.semifinalRound) === Number(round), key = roundPool(meta, round, semi);
+        if (key.startsWith("sd")) return { key, pool: pools[key] || null, flags: drawn[key] || {} };
         if (!semi && Number(meta.podiumRound) === Number(round) && meta.playoffHeroMode === "semifinal")
             return { key, pool: pools[key], flags: drawn[key] || {} };
         const size = !semi && Number(meta.podiumRound) === Number(round) && meta.playoffHeroMode === "round" ? 4 : formatFor(meta, semi).poolSize;
@@ -90,6 +92,96 @@
             ? Object.fromEntries(ids.filter(id => drawn[1]?.[id]).map(id => [id, true]))
             : Object.fromEntries(ids.filter(id => old[id] && drawn[key]?.[id]).map(id => [id, true]));
         return { key, pool, flags };
+    }
+    function heroHistory(meta, schedule, matches, pools, beforeRound = Infinity) {
+        const players = Object.fromEntries(Object.keys(meta.players).map(id => [id, { draws: {}, fights: {}, played: [] }]));
+        for (const [r, pairs] of entries(schedule).sort(([a], [b]) => Number(a) - Number(b))) {
+            const round = Number(r); if (round >= beforeRound) continue;
+            for (const p of values(pairs)) {
+                const m = p.room ? matches?.[p.room] : null;
+                const key = m?.spec?.poolRound || roundPool(meta, round);
+                for (const id of [p.a, p.b].filter(Boolean)) {
+                    const heroes = pools?.[key]?.[id];
+                    if (players[id] && Array.isArray(heroes)) players[id].draws["r" + round] = { pool: key, heroes: heroes.slice() };
+                }
+                if (!m) continue;
+                for (const fight of matchState(m.spec, m).fights) for (const id of [p.a, p.b]) {
+                    const hero = fight.heroes?.[id]; if (!players[id] || !hero) continue;
+                    players[id].fights["r" + round + "f" + fight.number] = { hero, won: fight.winner === id };
+                    if (!players[id].played.includes(hero)) players[id].played.push(hero);
+                }
+            }
+        }
+        return { players };
+    }
+    function seedSemifinal(meta, schedule, matches, ids, beforeRound, random = randomInt) {
+        const seeds = Object.fromEntries(ids.map(id => [id, { points: 0, losses: 0 }]));
+        for (const [r, pairs] of entries(schedule)) {
+            if (Number(r) >= beforeRound) continue;
+            for (const p of values(pairs)) {
+                if (!p.b) { if (meta.elimination === "swiss" && seeds[p.a]) seeds[p.a].points++; continue; }
+                const m = matches?.[p.room]; if (!m) continue;
+                const st = matchState(m.spec, m); if (!st.winner) continue;
+                if (seeds[st.winner]) seeds[st.winner].points++;
+                const loser = st.winner === p.a ? p.b : p.a;
+                if (seeds[loser]) seeds[loser].losses++;
+            }
+        }
+        const sorted = ids.slice().sort((a, b) => seeds[b].points - seeds[a].points || seeds[a].losses - seeds[b].losses);
+        const order = [], coins = [];
+        for (let i = 0; i < sorted.length;) {
+            let j = i + 1;
+            while (j < sorted.length && seeds[sorted[j]].points === seeds[sorted[i]].points && seeds[sorted[j]].losses === seeds[sorted[i]].losses) j++;
+            const tied = sorted.slice(i, j);
+            while (tied.length > 1) {
+                const bits = Math.ceil(Math.log2(tied.length)); let index, flips = [];
+                do {
+                    index = 0;
+                    for (let n = 0; n < bits; n++) { const bit = random(2); flips.push(bit ? "coroa" : "cara"); index = index * 2 + bit; }
+                } while (index >= tied.length);
+                const chosen = tied.splice(index, 1)[0];
+                coins.push({ tied: [...tied, chosen], flips, chosen }); order.push(chosen);
+            }
+            order.push(...tied); i = j;
+        }
+        return { order, seeds, coins };
+    }
+    function createSemifinalDraft(meta, schedule, matches, pools, ids, round, random = randomInt) {
+        assert(ids.length === 4 && new Set(ids).size === 4 && meta.eligible.length >= 16, "São necessários quatro jogadores e 16 heróis disponíveis.");
+        const history = heroHistory(meta, schedule, matches, pools, round);
+        const { order, seeds, coins } = seedSemifinal(meta, schedule, matches, ids, round, random);
+        const options = {};
+        for (const id of order) {
+            const heroes = {};
+            for (const hero of history.players[id].played) {
+                const index = meta.eligible.indexOf(hero); if (index >= 0) heroes["h" + index] = hero;
+            }
+            options[id] = { count: Object.keys(heroes).length, heroes };
+        }
+        return { round, history, options, public: { status: "picking", order, seeds, coins, picks: {} } };
+    }
+    function draftTurn(draft) { return (draft?.public?.order || []).find(id => !draft.public.picks?.[id]) || null; }
+    function draftOptions(draft, id) {
+        const used = new Set(Object.values(draft?.public?.picks || {}));
+        return Object.fromEntries(entries(draft?.options?.[id]?.heroes).filter(([key]) => !used.has(key)));
+    }
+    function pickSemifinal(draft, id, key) {
+        assert(draft?.public?.status === "picking" && draftTurn(draft) === id, "Aguarde sua vez de escolher.");
+        const options = draftOptions(draft, id);
+        assert(key === "-" ? !Object.keys(options).length : !!options[key], "Escolha um herói disponível.");
+        draft.public.picks ||= {}; draft.public.picks[id] = key;
+    }
+    function finishSemifinalDraft(meta, draft, random = randomInt) {
+        const order = draft?.public?.order || [], picks = draft?.public?.picks || {};
+        assert(draft?.public?.status === "picking" && order.length === 4 && order.every(id => picks[id]), "Aguarde todas as escolhas.");
+        const selected = order.filter(id => picks[id] !== "-").map(id => draft.options[id].heroes[picks[id]]);
+        assert(selected.every(Boolean) && new Set(selected).size === selected.length, "Escolhas inválidas.");
+        const remaining = shuffle(meta.eligible.filter(h => !selected.includes(h)), random), pool = {};
+        for (const id of order) {
+            pool[id] = picks[id] === "-" ? [] : [draft.options[id].heroes[picks[id]]];
+            while (pool[id].length < 4) { assert(remaining.length, "Heróis insuficientes."); pool[id].push(remaining.pop()); }
+        }
+        return pool;
     }
     function execution(meta) {
         return meta.roundExecution || (meta.elimination === "swiss" ? "parallel" : "sequential");
@@ -360,5 +452,5 @@
         if (active.length === 2) assert(pairs.length === 1 && pairs[0][1], "A final precisa de dois jogadores.");
         return true;
     }
-    return { norm, values, entries, assert, randomInt, shuffle, code, maxSwiss, heroCapacity, tournamentCapacity, semifinalFormats, playoffHeroModes, formatFor, isSemifinal, roundPool, poolNumber, preparePool, execution, managedStarts, startable, create, deal, matchState, choices, hasPlayoffs, roundLabel, placementLabel, pairPlacement, semifinalPodium, standings, publicStandings, previousMeetings, analyze, validatePairs };
+    return { norm, values, entries, assert, randomInt, shuffle, code, maxSwiss, heroCapacity, tournamentCapacity, semifinalFormats, playoffHeroModes, formatFor, isSemifinal, roundPool, poolNumber, preparePool, heroHistory, seedSemifinal, createSemifinalDraft, draftTurn, draftOptions, pickSemifinal, finishSemifinalDraft, execution, managedStarts, startable, create, deal, matchState, choices, hasPlayoffs, roundLabel, placementLabel, pairPlacement, semifinalPodium, standings, publicStandings, previousMeetings, analyze, validatePairs };
 });

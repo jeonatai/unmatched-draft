@@ -34,12 +34,12 @@ textarea{min-height:190px}button,a{color:#fff}button{background:#303947;border:1
 <label for="result">Regras unificadas</label>
 <textarea id="result" spellcheck="false"></textarea>
 <p>Depois, ative E-mail/senha em Authentication, crie a conta do administrador e autorize seu UID conforme as instruções em TORNEIOS-LEIA-ME.md.</p>
-<script src="tournament-rules-merge.js"></script>
+<script src="tournament-rules-merge.js?v=0994selecao1"></script>
 <script>
 const $ = id => document.getElementById(id);
 $("legacy").value = TournamentRulesMerge.legacy.join(", ");
 let fragment;
-fetch("firebase-tournament-rules.fragment.json").then(r => { if (!r.ok) throw Error("Falha ao carregar as regras."); return r.json(); })
+fetch("firebase-tournament-rules.fragment.json?v=0994selecao1").then(r => { if (!r.ok) throw Error("Falha ao carregar as regras."); return r.json(); })
     .then(v => { fragment = v; }).catch(e => { $("status").textContent = e.message; });
 $("generate").onclick = () => {
     try {
