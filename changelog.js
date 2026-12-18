@@ -10,6 +10,15 @@ const CHANGELOG = {
     title: 'Novidades da atualização',
     versions: [
         {
+            version: 'V0.9.9.5',
+            rev: 1,
+            items: [
+                { icon: '🏆', text: 'Todos os sistemas de torneio permitem confrontos simultâneos ou um por vez. O simulador aceita nome e exclusão de personagens, respeitando a quantidade disponível.' },
+                { icon: '🔑', text: 'Ao Vivo permite entrar no torneio com o nome e a senha do jogador.' },
+                { icon: '💾', text: 'Salve uma partida com código personalizado e retome o combate em outro momento.' }
+            ]
+        },
+        {
             version: 'V0.9.9.4',
             rev: 1,
             items: [

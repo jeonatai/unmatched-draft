@@ -25,6 +25,21 @@
         return Array.from({ length }, () => alphabet[random(alphabet.length)]).join("");
     }
     function maxSwiss(n) { return n % 2 ? n : n - 1; }
+    function heroCapacity(total, players, poolSize, excluded = 0) {
+        const required = players * poolSize;
+        return { required, available: total - excluded, maxExcluded: Math.max(0, total - required),
+            valid: Number.isInteger(players) && players >= 2 && [2, 4].includes(poolSize) && total - excluded >= required };
+    }
+    function execution(meta) {
+        return meta.roundExecution || (meta.elimination === "swiss" ? "parallel" : "sequential");
+    }
+    function managedStarts(meta) { return !!meta.roundExecution || meta.elimination === "swiss"; }
+    function startable(meta, pairs, matches) {
+        const rooms = Object.values(pairs || {}).filter(p => p.room && matches[p.room]);
+        const pending = rooms.filter(p => !matches[p.room].begun);
+        const running = rooms.some(p => matches[p.room].begun && !matchState(matches[p.room].spec, matches[p.room]).winner);
+        return execution(meta) === "sequential" && running ? [] : pending;
+    }
     function create(input, ownerUid, allHeroes, now = Date.now()) {
         const title = String(input.title || "").trim();
         const names = (input.names || []).map(n => String(n || "").trim().replace(/\s+/g, " "));
@@ -37,16 +52,18 @@
             (mode !== "bestof3" || poolSize === 4), "Formato inválido.");
         assert(["single", "double", "swiss"].includes(elimination), "Sistema inválido.");
         assert(["fixed", "round"].includes(input.heroMode), "Regra de personagens inválida.");
+        assert(input.roundExecution == null || ["parallel", "sequential"].includes(input.roundExecution), "Ritmo de rodadas inválido.");
         const ban = !!input.ban && poolSize === 4;
         const excluded = new Set(input.excluded || []);
         assert([...excluded].every(h => allHeroes.includes(h)), "Personagem inválido.");
         const eligible = [...new Set(allHeroes)].filter(h => !excluded.has(h));
-        assert(eligible.length >= names.length * poolSize, "Personagens insuficientes para a primeira rodada sem repetição.");
+        assert(heroCapacity(new Set(allHeroes).size, names.length, poolSize, excluded.size).valid, "Personagens insuficientes para a primeira rodada sem repetição.");
         const swissRounds = elimination === "swiss" ? Number(input.swissRounds) : null;
         assert(elimination !== "swiss" || (Number.isInteger(swissRounds) && swissRounds >= 1 &&
             swissRounds <= maxSwiss(names.length)), "Quantidade de rodadas suíças inválida.");
         return { ownerUid, title, date: input.date, createdAt: now, mode, poolSize, ban, elimination,
-            heroMode: input.heroMode, swissRounds, swissPlayoffs: elimination === "swiss" && names.length >= 4, eligible, status: "setup", round: 0,
+            heroMode: input.heroMode, roundExecution: input.roundExecution || (elimination === "swiss" ? "parallel" : "sequential"),
+            swissRounds, swissPlayoffs: elimination === "swiss" && names.length >= 4, eligible, status: "setup", round: 0,
             players: Object.fromEntries(names.map((name, i) => ["p" + i, { name, generation: "1" }])) };
     }
     function deal(meta, ids, random = randomInt) {
@@ -212,5 +229,5 @@
         if (active.length === 2) assert(pairs.length === 1 && pairs[0][1], "A final precisa de dois jogadores.");
         return true;
     }
-    return { norm, values, entries, assert, randomInt, shuffle, code, maxSwiss, create, deal, matchState, choices, hasPlayoffs, roundLabel, standings, publicStandings, analyze, validatePairs };
+    return { norm, values, entries, assert, randomInt, shuffle, code, maxSwiss, heroCapacity, execution, managedStarts, startable, create, deal, matchState, choices, hasPlayoffs, roundLabel, standings, publicStandings, analyze, validatePairs };
 });

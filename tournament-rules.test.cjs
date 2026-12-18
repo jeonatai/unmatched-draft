@@ -91,4 +91,8 @@ test("no suíço somente o administrador inicia a rodada", () => {
     assert(!evaluate(expr, tree, "tournamentsV2/abcdef23/matches/room1/begun", 200, player, v));
     tree.tournamentsV2.abcdef23.meta.elimination = "single";
     assert(evaluate(expr, tree, "tournamentsV2/abcdef23/matches/room1/begun", 200, player, v));
+    for (const rhythm of ["parallel", "sequential"]) {
+        tree.tournamentsV2.abcdef23.meta.roundExecution = rhythm;
+        assert(!evaluate(expr, tree, "tournamentsV2/abcdef23/matches/room1/begun", 200, player, v));
+    }
 });

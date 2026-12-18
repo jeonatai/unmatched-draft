@@ -102,11 +102,39 @@
         roundsField.append(playoffHelp);
         system.addEventListener("change", () => { roundsField.hidden = system.value !== "swiss"; });
         const heroMode = select([["round", "Novo sorteio por rodada"], ["fixed", "Personagens fixos até o fim"]], "round");
+        const rhythm = select([["parallel", "Simultâneos"], ["sequential", "Um confronto por vez"]], "parallel");
         const read = () => ({ mode: format.value === "bestof3" ? "bestof3" : "single",
             poolSize: format.value === "single2" ? 2 : 4, ban: ban.checked && !ban.disabled,
-            elimination: system.value, swissRounds: Number(rounds.value), heroMode: heroMode.value });
+            elimination: system.value, swissRounds: Number(rounds.value), heroMode: heroMode.value, roundExecution: rhythm.value });
         return { nodes: [field("Formato dos confrontos", format), toggle, field("Sistema do torneio", system), roundsField,
-            field("Sorteio de personagens", heroMode)], read, updateCount };
+            field("Sorteio de personagens", heroMode), field("Início dos confrontos", rhythm)], read, updateCount,
+            onChange: fn => format.addEventListener("change", fn) };
+    }
+    function heroPicker(formats, count) {
+        const selected = new Set(heroes()), group = card("Personagens disponíveis"), grid = el("div", "t-hero-grid");
+        const search = input("search", "", "Pesquisar personagem"), info = help("");
+        function capacity() { return C.heroCapacity(heroes().length, Number(count.value), formats.read().poolSize, heroes().length - selected.size); }
+        function update() {
+            const c = capacity(), excluded = heroes().length - selected.size;
+            info.textContent = "São necessários " + c.required + " personagens sem repetição. Disponíveis: " + c.available +
+                " · Excluídos: " + excluded + " de " + c.maxExcluded + " permitidos." +
+                (c.valid ? "" : " Reduza os jogadores ou escolha um formato com menos personagens.");
+            grid.querySelectorAll("input").forEach(n => { n.disabled = n.checked && selected.size <= c.required; });
+        }
+        function draw() {
+            grid.replaceChildren();
+            PERSONAGENS.filter(h => C.norm(h.nome).includes(C.norm(search.value))).forEach(h => {
+                const label = el("label", "t-hero-label"), check = input("checkbox"); check.className = "";
+                check.checked = selected.has(h.nome);
+                check.addEventListener("change", () => { if (check.checked) selected.add(h.nome); else selected.delete(h.nome); update(); });
+                const img = el("img"); img.src = h.img; img.alt = ""; img.loading = "lazy";
+                label.append(check, img, el("span", "", h.nome)); grid.append(label);
+            }); update();
+        }
+        search.addEventListener("input", draw); count.addEventListener("change", update); formats.onChange(update);
+        group.append(info, search, actions(button("Marcar todos", () => { heroes().forEach(h => selected.add(h)); draw(); })), grid);
+        draw();
+        return { group, excluded: () => heroes().filter(h => !selected.has(h)), valid: () => capacity().valid };
     }
     function createForm() {
         screen("create", "Criar torneio");
@@ -122,28 +150,14 @@
             }
         }
         count.addEventListener("change", () => { namesForm(); formats.updateCount(Number(count.value)); }); namesForm();
-        const selected = new Set(heroes()), grid = el("div", "t-hero-grid"), search = input("search", "", "Pesquisar personagem");
-        const group = card("Personagens disponíveis"), countText = help("");
-        const updateCount = () => { countText.textContent = selected.size + " personagens disponíveis."; };
-        function drawGrid() {
-            grid.replaceChildren();
-            PERSONAGENS.filter(h => C.norm(h.nome).includes(C.norm(search.value))).forEach(h => {
-                const label = el("label", "t-hero-label"), check = input("checkbox"); check.className = ""; check.checked = selected.has(h.nome);
-                check.addEventListener("change", () => { if (check.checked) selected.add(h.nome); else selected.delete(h.nome); updateCount(); });
-                const img = el("img"); img.src = h.img; img.alt = ""; img.loading = "lazy";
-                label.append(check, img, el("span", "", h.nome)); grid.append(label);
-            });
-        }
-        search.addEventListener("input", drawGrid); drawGrid(); updateCount();
-        group.append(help("Desmarque os personagens que devem ficar fora do sorteio."), search,
-            actions(button("Marcar todos", () => { heroes().forEach(h => selected.add(h)); drawGrid(); updateCount(); }),
-                button("Desmarcar todos", () => { selected.clear(); drawGrid(); updateCount(); })), grid, countText);
+        const picker = heroPicker(formats, count);
         const submit = el("button", "", "Criar torneio"); submit.type = "submit";
         form.append(field("Nome do torneio", nameInput), field("Data e horário", date), ...formats.nodes,
-            field("Quantidade de jogadores", count), names, group, actions(submit, button("Voltar", menu)));
+            field("Quantidade de jogadores", count), names, picker.group, actions(submit, button("Voltar", menu)));
         form.addEventListener("submit", e => { e.preventDefault(); run(async () => {
+            C.assert(picker.valid(), "Personagens insuficientes para esta configuração.");
             const code = await F.create({ title: nameInput.value, date: new Date(date.value).getTime(), ...formats.read(),
-                names: values.slice(0, Number(count.value)), excluded: heroes().filter(h => !selected.has(h)) }, heroes());
+                names: values.slice(0, Number(count.value)), excluded: picker.excluded() }, heroes());
             await openLobby(code); message("Torneio criado. Compartilhe o código com os jogadores.");
         }); }); content.append(form);
     }
@@ -253,7 +267,7 @@
         const c = card(name(meta, spec.a) + " × " + name(meta, spec.b));
         c.append(help(C.roundLabel(meta, spec.round) + " · " + phaseLabel(st.phase) + " · " + st.score[spec.a] + " × " + st.score[spec.b]));
         if (st.phase === "ready") {
-            if (meta.elimination === "swiss") c.append(help("Aguardando o administrador liberar todos os confrontos da rodada."));
+            if (C.managedStarts(meta)) c.append(help("Aguardando o administrador liberar o confronto."));
             else c.append(actions(button("Iniciar confronto", () => matchAction("begin"), "")));
         }
         if (action) {
@@ -349,15 +363,28 @@
         if (b.meta.status === "running" && a.complete && !a.finished)
             controls.append(actions(button(a.nextStage === "semifinal" ? "Definir semifinais" : a.nextStage === "final" ? "Definir final" : "Definir próxima rodada",
                 () => pairEditor(b, a.current + 1, false), "")));
-        if (b.meta.elimination === "swiss" && b.meta.status === "running" && !a.complete) {
+        if (["setup", "running"].includes(b.meta.status)) {
+            const rhythm = select([["parallel", "Simultâneos"], ["sequential", "Um confronto por vez"]], C.execution(b.meta));
+            controls.append(field("Início dos confrontos", rhythm), actions(button("Salvar ritmo", () => run(async () => {
+                await F.setExecution(b.code, rhythm.value); await adminPanel();
+            }))));
+        }
+        if (b.meta.status === "running" && !a.complete && C.managedStarts(b.meta)) {
             const pairs = Object.values(b.schedule?.[a.current] || {}).filter(p => p.room);
-            if (pairs.some(p => !b.matches[p.room]?.begun)) {
-                const ready = pairs.every(p => {
+            const available = C.startable(b.meta, pairs, b.matches || {});
+            if (available.length) {
+                const ready = p => {
                     const m = b.matches[p.room]; return b.drawn?.[m.spec.poolRound]?.[p.a] && b.drawn?.[m.spec.poolRound]?.[p.b];
-                });
-                const begin = button("Iniciar todos os confrontos", () => run(async () => { await F.startRound(b.code); await adminPanel(); }), "");
-                begin.disabled = !ready; controls.append(actions(begin));
-                if (!ready) controls.append(help("Aguarde todos os participantes da rodada sortearem seus personagens."));
+                };
+                const begin = p => run(async () => { await F.startRound(b.code, p?.room || null); await adminPanel(); });
+                if (C.execution(b.meta) === "parallel") {
+                    const btn = button("Iniciar todos os confrontos", () => begin(), "");
+                    btn.disabled = !available.every(ready); controls.append(actions(btn));
+                } else for (const p of available) {
+                    const btn = button("Iniciar " + name(b.meta, p.a) + " × " + name(b.meta, p.b), () => begin(p), "");
+                    btn.disabled = !ready(p); controls.append(actions(btn));
+                }
+                if (!available.every(ready)) controls.append(help("Aguarde os jogadores sortearem seus personagens."));
             }
         }
         if (b.meta.elimination === "swiss") controls.append(actions(button("Sincronizar painel ao vivo", () => run(async () => {
@@ -467,19 +494,22 @@
         screen("testCreate", "Testar torneio com NPCs");
         const form = el("form", "t-form"), formats = formatFields(8);
         const count = select(Array.from({ length: 31 }, (_, i) => [String(i + 2), String(i + 2)]), "8");
+        const title = input("text", "Teste local", "Nome do torneio"); title.required = true; title.maxLength = 80;
+        const picker = heroPicker(formats, count);
         count.addEventListener("change", () => formats.updateCount(Number(count.value)));
         const submit = el("button", "", "Iniciar simulação"); submit.type = "submit";
-        form.append(help("Simulação local. Nenhum resultado será enviado ao feed."), field("Quantidade de NPCs", count),
-            ...formats.nodes, actions(submit, button("Voltar", menu)));
+        form.append(help("Simulação local. Nenhum resultado será enviado ao feed."), field("Nome do torneio", title), field("Quantidade de NPCs", count),
+            ...formats.nodes, picker.group, actions(submit, button("Voltar", menu)));
         form.addEventListener("submit", e => { e.preventDefault(); run(() => {
-            state.sim = Sim.create({ title: "Teste local", date: Date.now(), ...formats.read(),
-                names: Array.from({ length: Number(count.value) }, (_, i) => "NPC " + (i + 1)), excluded: [] }, heroes());
+            C.assert(picker.valid(), "Personagens insuficientes para esta configuração.");
+            state.sim = Sim.create({ title: title.value, date: Date.now(), ...formats.read(),
+                names: Array.from({ length: Number(count.value) }, (_, i) => "NPC " + (i + 1)), excluded: picker.excluded() }, heroes());
             renderSim();
         }); }); content.append(form);
     }
     function renderSim() {
         screen("simulation", "Simulação local");
-        const s = state.sim, a = Sim.analyze(s), round = a.current, c = card(round ? C.roundLabel(s.meta, round) : "Preparação");
+        const s = state.sim, a = Sim.analyze(s), round = a.current, c = card(s.meta.title + " · " + (round ? C.roundLabel(s.meta, round) : "Preparação"));
         c.append(help("Teste local com NPCs. Os confrontos podem acontecer ao mesmo tempo."));
         if (a.finished) c.append(el("strong", "", "Campeão: " + nameList(s.meta, a.champions)));
         else if (!round || a.complete) {
@@ -502,10 +532,14 @@
         const pairs = Sim.currentPairs(s);
         if (round && pairs.length && !a.complete) {
             const group = card("Confrontos simultâneos");
-            const rooms = pairs.filter(p => p.room);
-            if (rooms.some(p => !s.matches[p.room].begun)) group.append(actions(button("Iniciar todos os confrontos", () => run(() => {
+            const rooms = pairs.filter(p => p.room), available = C.startable(s.meta, rooms, s.matches);
+            if (available.length && C.execution(s.meta) === "parallel") group.append(actions(button("Iniciar todos os confrontos", () => run(() => {
                 Sim.beginRound(s); renderSim();
             }), "")));
+            if (C.execution(s.meta) === "sequential") for (const p of available) group.append(actions(button(
+                "Iniciar " + name(s.meta, p.a) + " × " + name(s.meta, p.b), () => run(() => {
+                    Sim.beginRound(s, Date.now(), p.room); renderSim();
+                }), "")));
             if (rooms.some(p => s.matches[p.room].begun)) group.append(actions(button("Escolher personagens automaticamente", () => run(() => {
                 Sim.autoDraft(s); renderSim();
             }))));
@@ -541,6 +575,32 @@
         else if (!dialog.open) { $("live-rooms-dialog").close(); dialog.showModal(); }
         run(() => openLobby(raw));
     }
+    async function tournamentEntry(raw) {
+        const code = F.cleanCode(raw); await F.checkRules();
+        const [meta, members] = await Promise.all([F.meta(code), F.members(code)]);
+        C.assert(meta, "Torneio não encontrado."); state.code = code;
+        screen("entry", "Entrar · " + meta.title);
+        const form = el("form", "t-form"), player = select([["", "Selecione seu nome"], ...Object.entries(meta.players).map(([id, p]) => [id, p.name])], "");
+        const pass = input("password"), confirm = input("password"), confirmField = field("Repita a senha", confirm), hint = help("Selecione seu nome.");
+        player.required = pass.required = true; pass.minLength = confirm.minLength = 8; pass.maxLength = confirm.maxLength = 128;
+        const submit = el("button", "", "Entrar"); submit.type = "submit";
+        function update() {
+            const registered = !!members[player.value]; confirmField.hidden = !player.value || registered;
+            confirm.required = !!player.value && !registered; pass.autocomplete = registered ? "current-password" : "new-password";
+            submit.textContent = registered ? "Entrar" : "Cadastrar e entrar";
+            hint.textContent = !player.value ? "Selecione seu nome." : registered ? "Use a senha cadastrada para este torneio." : "Crie uma senha de pelo menos 8 caracteres.";
+        }
+        player.addEventListener("change", update); update();
+        form.append(field("Jogador", player), hint, field("Senha", pass), confirmField, actions(submit, button("Voltar", menu)));
+        form.addEventListener("submit", e => { e.preventDefault(); run(async () => {
+            if (!members[player.value]) C.assert(pass.value === confirm.value, "As senhas não coincidem.");
+            await F.playerLogin(code, player.value, pass.value); pass.value = confirm.value = ""; await openLobby(code);
+        }); }); content.append(form);
+    }
+    function launchEntry(raw) {
+        if (!dialog.open) { if ($("live-rooms-dialog")?.open) $("live-rooms-dialog").close(); dialog.showModal(); }
+        run(() => tournamentEntry(raw));
+    }
     async function updateLive() {
         const live = $("live-rooms-dialog"), block = $("live-tournaments-block"), list = $("live-tournaments-list");
         if (!live?.open || !block || liveBusy) return;
@@ -572,7 +632,7 @@
                     }
                     c.append(row);
                 });
-                c.append(actions(button("Abrir torneio", () => launch(t.code)))); list.append(c);
+                c.append(actions(button("Entrar no torneio", () => launchEntry(t.code), ""))); list.append(c);
             }); block.hidden = false;
         } catch (e) {
             if (live.open) { list.replaceChildren(help(friendly(e))); block.hidden = false; }

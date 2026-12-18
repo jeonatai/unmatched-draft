@@ -242,6 +242,7 @@
         Core.assert(room && record, "Nenhum confronto disponível.");
         const base = "matches/" + room + "/";
         if (action === "begin") {
+            Core.assert(!Core.managedStarts(v.meta), "Aguarde o administrador iniciar o confronto.");
             await ref("player", code, base + "begun").set(TIMESTAMP());
         } else if (action === "choose") {
             Core.assert(v.action && v.action.heroes.includes(value), "Escolha indisponível.");
@@ -318,22 +319,32 @@
         Core.assert(Object.keys(b.meta.players).every(p => b.members?.[p] && b.drawn?.[1]?.[p]), "Todos precisam entrar e sortear.");
         await update("admin", bumpMeta(b, { status: "running", startedAt: Date.now() }).changes);
     }
-    async function startRound(raw) {
+    async function startRound(raw, room = null) {
         const b = await bundle(raw);
-        Core.assert(b.meta.status === "running" && b.meta.elimination === "swiss", "Rodada indisponível.");
-        const pairs = Object.values(b.schedule?.[b.meta.round] || {}).filter(p => p.room), changes = {};
-        Core.assert(pairs.length, "Defina os confrontos primeiro.");
-        for (const p of pairs) {
+        Core.assert(b.meta.status === "running", "Rodada indisponível.");
+        const available = Core.startable(b.meta, b.schedule?.[b.meta.round], b.matches || {}), changes = {};
+        const selected = Core.execution(b.meta) === "parallel" ? available : available.filter(p => p.room === room);
+        Core.assert(selected.length, "Não há confronto disponível para iniciar.");
+        for (const p of selected) {
             const m = b.matches[p.room], r = m.spec.poolRound;
-            Core.assert(b.drawn?.[r]?.[p.a] && b.drawn?.[r]?.[p.b], "Aguarde todos os jogadores sortearem.");
-            if (m.begun) continue;
+            Core.assert(b.drawn?.[r]?.[p.a] && b.drawn?.[r]?.[p.b], "Aguarde os jogadores sortearem.");
             changes[path(b.code) + "/matches/" + p.room + "/begun"] = TIMESTAMP();
             const st = Core.matchState(m.spec, { ...m, begun: true });
-            changes["tournamentLiveV2/" + b.code + "/" + p.liveId] = { a: p.a, b: p.b, round: b.meta.round,
+            const key = Object.keys(b.schedule?.[b.meta.round] || {}).find(k => b.schedule[b.meta.round][k].room === p.room);
+            const liveId = p.liveId || "r" + b.meta.round + key;
+            changes["tournamentLiveV2/" + b.code + "/" + liveId] = { a: p.a, b: p.b, round: b.meta.round,
                 state: st.phase, fightNo: st.fightNo, scoreA: st.score[p.a], scoreB: st.score[p.b] };
         }
         Core.assert(Object.keys(changes).length, "Os confrontos já foram iniciados.");
         await update("admin", changes);
+    }
+    async function setExecution(raw, value) {
+        const b = await bundle(raw);
+        Core.assert(["parallel", "sequential"].includes(value), "Ritmo inválido.");
+        const pairs = Object.values(b.schedule?.[b.meta.round] || {}).filter(p => p.room);
+        Core.assert(!pairs.some(p => b.matches[p.room]?.begun && !Core.matchState(b.matches[p.room].spec, b.matches[p.room]).winner),
+            "Conclua os confrontos iniciados antes de mudar o ritmo.");
+        await update("admin", bumpMeta(b, { roundExecution: value }).changes);
     }
     async function finish(raw) {
         const b = await bundle(raw), a = Core.analyze(b.meta, b.schedule, snapshotMatches(b));
@@ -485,7 +496,7 @@
         return v;
     }
     root.TournamentFirebase = { cleanCode, checkRules, adminLogin, adminUser, playerLogin, playerIdentity, create, read,
-        bundle, summary, pair, start, startRound, finish, status, resetPassword, rename, republish, correctPairs, correctResult,
+        bundle, summary, pair, start, startRound, setExecution, finish, status, resetPassword, rename, republish, correctPairs, correctResult,
         syncLive: async raw => { const b = await bundle(raw); await update("admin", { ["tournamentLiveV2/" + b.code]: liveSnapshot(b.meta, b.schedule, b.matches || {}) }); },
         openPlayer, playerAction, draw: async (raw, pid, round) => ref("player", cleanCode(raw), "drawn/" + round + "/" + pid).set(true),
         adminLogout: () => auth("admin").signOut(), playerLogout: () => auth("player").signOut(),

@@ -53,7 +53,11 @@ test("cria, sorteia, joga, publica e corrige um 1v1 com duas contas", async () =
     await login("p0");
     let v = await F.openPlayer(code, "p0", true);
     assert.equal(v.state.phase, "ready");
-    v = await F.playerAction(code, "p0", "begin"); assert.equal(v.warning, "");
+    await assert.rejects(F.playerAction(code, "p0", "begin"));
+    const firstRoom = (await F.bundle(code)).schedule[1].m0.room;
+    await assert.rejects(apps[1].database().ref("tournamentsV2/" + code + "/matches/" + firstRoom + "/begun").set(Date.now()));
+    await F.startRound(code, firstRoom);
+    v = await F.openPlayer(code, "p0");
     assert.equal(v.action.kind, "choose");
     assert.equal((await F.playerAction(code, "p0", "choose", v.action.heroes[0])).warning, "");
     await login("p1");

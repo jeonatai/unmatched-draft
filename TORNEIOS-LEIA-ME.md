@@ -30,7 +30,11 @@ O sorteio é preparado com aleatoriedade do navegador e salvo no banco em áreas
 
 Na dupla eliminação, o administrador organiza as rodadas com base nas derrotas. No suíço, cada vitória e cada folga valem um ponto. A folga não conta como derrota e os confrontos da fase suíça não se repetem. O padrão é seis rodadas quando há participantes suficientes. Com quatro ou mais jogadores, os quatro melhores avançam às semifinais e os vencedores disputam a final. O administrador decide empates na última vaga e define manualmente os pares. Use Iniciar todos os confrontos depois que os participantes sortearem. O painel Ao Vivo mostra as lutas da rodada e a classificação. O botão Sincronizar painel ao vivo reconstrói o histórico de torneios anteriores.
 
-No simulador, defina os pares, revele os personagens, inicie os confrontos juntos e registre os vencedores. As escolhas e resultados de NPCs ficam apenas no navegador.
+Em qualquer sistema, escolha iniciar os confrontos juntos ou um por vez. O administrador pode mudar o ritmo quando não houver confrontos em andamento. O limite de personagens excluídos é calculado pela quantidade de jogadores e de personagens por jogador.
+
+No simulador, escolha um nome, retire personagens e defina os pares. Revele os personagens, inicie os confrontos no ritmo escolhido e registre os vencedores. As escolhas e resultados de NPCs ficam apenas no navegador.
+
+Em partidas comuns, use Salvar partida para escolher um código de seis letras ou números. O cronômetro é pausado. Para retomar, os jogadores entram em Entrar em sala com o código escolhido. O código anterior deixa de funcionar. Códigos em uso não podem ser reservados.
 
 O painel permite corrigir confrontos e resultados. Alterar um confronto reinicia aquele confronto e remove rodadas posteriores. Alterar um vencedor pode invalidar combates e rodadas posteriores. Confira o aviso antes de confirmar. Cada combate concluído gera um registro 1v1 no feed. Use Reenviar resultados ao feed se uma publicação ficar pendente.
 

@@ -24,10 +24,10 @@
     <meta name="twitter:title" content="Unmatched Draft — Sorteio e Draft Online para Unmatched">
     <meta name="twitter:description" content="Sorteie heróis, monte salas e organize partidas de Unmatched online, de graça, com amigos.">
 
-    <link rel="stylesheet" href="style.css?v=20261217h">
+    <link rel="stylesheet" href="style.css?v=0995resume1">
     <link rel="stylesheet" href="live-rooms.css?v=20261217b">
     <link rel="stylesheet" href="match-manager.css?v=20261217f">
-    <link rel="stylesheet" href="tournaments.css?v=0994swiss1">
+    <link rel="stylesheet" href="tournaments.css?v=0995resume1">
 </head>
 <body class="is-home-screen">
 
@@ -156,6 +156,7 @@
             <div id="quick-combat-timer" class="combat-timer">⏱️ 00:00</div>
             <button id="btn-quick-pause" class="btn-secondary btn-pause">⏸️ Pausar</button>
             <button id="btn-quick-edit-timer" class="btn-secondary btn-pause btn-edit-timer" title="Ajustar o tempo manualmente">✏️</button>
+            <button type="button" class="btn-secondary btn-save-room" id="btn-save-quick-room">💾 Salvar partida</button>
             <p id="quick-match-progress" class="waiting-text"></p>
             <p id="quick-starting-player" class="waiting-text" style="display: none;"></p>
             <h3>🔥 CONFRONTO! 🔥</h3>
@@ -500,6 +501,7 @@
             <div id="combat-timer" class="combat-timer">⏱️ 00:00</div>
             <button id="btn-pause-combat" class="btn-secondary btn-pause">⏸️ Pausar</button>
             <button id="btn-edit-timer" class="btn-secondary btn-pause btn-edit-timer" title="Ajustar o tempo manualmente">✏️</button>
+            <button type="button" class="btn-secondary btn-save-room" id="btn-save-room">💾 Salvar partida</button>
             <button id="btn-finish-bestof3" class="btn-secondary" style="display: none;">🏁 Finalizar Combate</button>
             <div class="scoreboard" id="combat-scoreboard">
                 <div class="score-box">🔹 <span id="score-p1-name">J1</span> <span id="score-p1">0</span></div>
@@ -642,6 +644,20 @@
         </div>
     </div>
 
+    <dialog id="save-room-dialog" class="save-room-dialog" aria-labelledby="save-room-title">
+        <form id="save-room-form">
+            <h2 id="save-room-title">Salvar partida</h2>
+            <p>Escolha um código de 6 letras ou números. Use-o em Entrar em sala para retomar este combate.</p>
+            <label for="save-room-code">Código personalizado</label>
+            <input id="save-room-code" class="text-input" maxlength="6" minlength="6" pattern="[A-Za-z0-9]{6}" autocomplete="off" required>
+            <p id="save-room-message" role="status"></p>
+            <div class="save-room-actions">
+                <button type="button" id="save-room-cancel" class="btn-secondary">Cancelar</button>
+                <button type="submit" id="save-room-submit">Salvar código</button>
+                <button type="button" id="save-room-exit" class="btn-secondary" hidden>Sair para início</button>
+            </div>
+        </form>
+    </dialog>
     <dialog id="tournament-dialog" class="t-dialog" aria-labelledby="t-title">
     <div class="t-shell">
         <header class="t-header">
@@ -660,14 +676,15 @@
     <script src="boxes.js?v=1"></script>
     <script src="match-editor-data.js?v=20261217f"></script>
 <script src="player-stats.js?v=0991stats1"></script>
-<script src="app.js?v=0992heroes1"></script>
+    <script src="saved-rooms.js?v=0995resume1"></script>
+    <script src="app.js?v=0995resume1"></script>
 <script src="match-manager.js?v=20261217g"></script>
     <script src="live-rooms.js?v=20261217b"></script>
-<script src="tournament-core.js?v=0994swiss1"></script>
-    <script src="tournament-firebase.js?v=0994swiss1"></script>
-    <script src="tournament-simulator.js?v=0994swiss1"></script>
-    <script src="tournaments.js?v=0994swiss1"></script>
-<script src="changelog.js?v=0994swiss1"></script>
+    <script src="tournament-core.js?v=0995resume1"></script>
+    <script src="tournament-firebase.js?v=0995resume1"></script>
+    <script src="tournament-simulator.js?v=0995resume1"></script>
+    <script src="tournaments.js?v=0995resume1"></script>
+    <script src="changelog.js?v=0995resume1"></script>
 
 
 </body>

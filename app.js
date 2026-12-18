@@ -770,7 +770,8 @@ document.getElementById('btn-roll-stop')?.addEventListener('click', onRollStop);
 document.getElementById('btn-roll-auto')?.addEventListener('click', onRollAuto);
 
 function generateRoomId() {
-    return Math.random().toString(36).substring(2, 8).toUpperCase();
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    return Array.from({ length: 6 }, () => alphabet[secureRandomInt(alphabet.length)]).join('');
 }
 
 function getDeviceId() {
@@ -888,7 +889,7 @@ function updateRoomHeader() {
     document.body.classList.toggle('has-room-header', !!roomId);
     if (roomId) {
         header.style.display = 'flex';
-        document.getElementById('room-code-display').innerText = roomId;
+        document.getElementById('room-code-display').innerText = gameState?.savedCode || roomId;
     } else {
         header.style.display = 'none';
     }
@@ -1030,6 +1031,7 @@ function openPlayerNameEditor(source, index, currentName) {
                 const player = quickState?.players?.[Number(index)];
                 if (!player) throw new Error('Este jogador não está mais na partida.');
                 player.name = newName;
+                syncSharedQuick(['players']);
                 closePlayerNameEditor(overlay);
                 renderQuickCombat();
                 return;
@@ -1178,6 +1180,7 @@ document.getElementById('btn-quick-edit-timer')?.addEventListener('click', () =>
     const ms = promptNewTimerMs(quickState.timer);
     if (ms === null) return;
     quickState.timer = timerWithValue(quickState.timer || newTimer(), ms);
+    syncSharedQuick(['timer']);
     updateQuickTimerDisplay();
 });
 
@@ -1185,8 +1188,73 @@ document.getElementById('btn-finish-bestof3')?.addEventListener('click', () => {
     window.finishBestOf3Early();
 });
 
+const savedQuickPublishing = new Set(), savedQuickPublished = new Map();
+function publishSavedQuick(room) {
+    const id = room?.quickSessionId, count = Object.values(room?.quickEvents || {}).filter(Boolean).length;
+    if (!id || !count || savedQuickPublishing.has(id) || (savedQuickPublished.get(id) || 0) >= count) return;
+    savedQuickPublishing.add(id);
+    SavedRooms.publishQuick(db, room, heroKey).then(() => { savedQuickPublished.set(id, count); })
+        .catch(() => { setTimeout(() => { if (gameState?.quickSessionId === id) publishSavedQuick(gameState); }, 5000); })
+        .finally(() => {
+            savedQuickPublishing.delete(id);
+            if (gameState?.quickSessionId === id && Object.values(gameState.quickEvents || {}).filter(Boolean).length > count) publishSavedQuick(gameState);
+        });
+}
+function syncSharedQuick(fields) {
+    if (!roomRef || gameState?.mode !== 'quick-saved' || !quickState) return;
+    const expected = quickState.matchIndex, patch = {};
+    fields.forEach(key => { patch[key] = quickState[key] ?? null; });
+    roomRef.transaction(current => {
+        if (!current || current.mode !== 'quick-saved' || current.phase !== 'quick-combat' || current.quickState?.matchIndex !== expected) return;
+        return { ...current, quickState: { ...current.quickState, ...patch } };
+    }).catch(() => alert('Não foi possível sincronizar a partida. Verifique a conexão.'));
+}
+function submitSharedQuickWinner(choice) {
+    if (!roomRef || !quickState) return;
+    const expected = quickState.matchIndex, now = Date.now();
+    roomRef.transaction(current => SavedRooms.quickOutcome(current, expected, choice, now))
+        .then(result => { if (result.committed) publishSavedQuick(result.snapshot.val()); })
+        .catch(() => alert('Não foi possível registrar o resultado. Verifique a conexão.'));
+}
+function openSaveRoomDialog(quick = false) {
+    const dialog = document.getElementById('save-room-dialog'), form = document.getElementById('save-room-form');
+    const input = document.getElementById('save-room-code'), message = document.getElementById('save-room-message');
+    const submit = document.getElementById('save-room-submit'), cancel = document.getElementById('save-room-cancel');
+    const exit = document.getElementById('save-room-exit');
+    input.value = gameState?.savedCode || ''; input.disabled = false; message.textContent = '';
+    submit.hidden = false; submit.disabled = false; cancel.textContent = 'Cancelar'; exit.hidden = true;
+    cancel.onclick = () => dialog.close();
+    exit.onclick = () => { dialog.close(); goHome(); };
+    form.onsubmit = async event => {
+        event.preventDefault(); const code = SavedRooms.normalize(input.value);
+        if (!SavedRooms.valid(code)) { message.textContent = 'Use 6 letras ou números.'; return; }
+        submit.disabled = true; message.textContent = 'Salvando...';
+        try {
+            if (quick && !roomRef) {
+                if (!quickState) throw Error('Partida não encontrada.');
+                const session = db.ref('posts').push().key;
+                await SavedRooms.createQuick(db, code, { ...quickState, savedPool: quickPool }, session);
+                roomId = code; roomRef = db.ref('rooms/' + code);
+                window.history.replaceState(window.history.state, '', window.location.pathname + '?room=' + code);
+                attachRoomListener();
+            } else {
+                if (!roomRef || !gameState || !roomId) throw Error('Sala não conectada.');
+                const token = db.ref('posts').push().key;
+                await SavedRooms.save(db, roomId, code, gameState.savedCode || roomId, token);
+            }
+            input.disabled = true; submit.hidden = true; exit.hidden = false; cancel.textContent = 'Continuar aqui';
+            message.textContent = 'Partida salva. Código: ' + code + '. O cronômetro foi pausado.';
+        } catch (error) { message.textContent = error.message || 'Não foi possível salvar a partida.'; }
+        finally { submit.disabled = false; }
+    };
+    if (!dialog.open) dialog.showModal(); input.focus();
+}
+document.getElementById('btn-save-room')?.addEventListener('click', () => openSaveRoomDialog(false));
+document.getElementById('btn-save-quick-room')?.addEventListener('click', () => openSaveRoomDialog(true));
+
 function goHome() {
     stopCombatTimerDisplay();
+    stopQuickTimer();
     window.stopLiveRoomPresence?.();
     if (roomRef) roomRef.off();
     stopRollCycle();
@@ -1328,8 +1396,17 @@ async function createRoomFromConfig(creatorRole) {
         Object.assign(initialState, buildTeamDraftState(otherRoomHeroes, pendingConfig.heroPool));
     }
 
-    roomRef = db.ref('rooms/' + roomId);
-    roomRef.set(initialState).then(() => {
+    let created = false;
+    for (let attempt = 0; attempt < 8; attempt++) {
+        const target = db.ref('rooms/' + roomId);
+        const result = await target.transaction(current => current == null ? initialState : undefined);
+        if (result.committed) { roomRef = target; created = true; break; }
+        localStorage.removeItem('unmatched_role_' + roomId);
+        roomId = generateRoomId();
+        localStorage.setItem('unmatched_role_' + roomId, mode === 'team' ? 'creator' : String(myRole));
+    }
+    if (!created) { alert('Não foi possível criar a sala. Tente novamente.'); return; }
+    {
         const link = window.location.origin + window.location.pathname + '?room=' + roomId;
         document.getElementById('room-link-input').value = link;
         document.getElementById('waiting-room-code').innerText = roomId;
@@ -1338,7 +1415,7 @@ async function createRoomFromConfig(creatorRole) {
         window.history.replaceState({}, '', link);
         showScreen('screen-waiting-room');
         attachRoomListener();
-    });
+    }
 }
 
 function buildBestOf3State() {
@@ -1368,7 +1445,14 @@ function joinRoomByCode(code) {
     tryJoinRoom();
 }
 
-function tryJoinRoom() {
+async function tryJoinRoom() {
+    try {
+        const target = await SavedRooms.resolve(db, roomId);
+        roomId = target.canonical;
+    } catch (error) {
+        showJoinError(error.message || 'Não foi possível conectar à sala.');
+        return;
+    }
     updateRoomHeader();
     const savedRole = localStorage.getItem('unmatched_role_' + roomId);
     const savedNameIdx = localStorage.getItem('unmatched_nameidx_' + roomId);
@@ -1388,6 +1472,11 @@ function tryJoinRoom() {
         }
         const data = snapshot.val();
 
+        if (data.mode === 'quick-saved') {
+            roomRef = ref;
+            attachRoomListener();
+            return;
+        }
         if (data.mode === 'team') {
             roomRef = ref;
             attachRoomListener();
@@ -1477,7 +1566,7 @@ function copyRoomLink() {
 }
 
 function copyRoomCode() {
-    navigator.clipboard.writeText(roomId).then(() => {
+    navigator.clipboard.writeText(gameState?.savedCode || roomId).then(() => {
         const btn = document.getElementById('btn-copy-code');
         const original = btn.innerText;
         btn.innerText = '✓';
@@ -1496,6 +1585,13 @@ function attachRoomListener() {
         if (!gameState) {
             goHome();
             return;
+        }
+        if (gameState.savedCode) {
+            const url = new URL(window.location.href);
+            if (url.searchParams.get('room') !== gameState.savedCode) {
+                url.searchParams.set('room', gameState.savedCode);
+                window.history.replaceState(window.history.state, '', url.toString());
+            }
         }
         syncMyRole();
         renderGame();
@@ -1527,6 +1623,21 @@ function renderGame() {
     renderRerollUI();
 
     const phase = gameState.phase;
+    if (gameState.mode === 'quick-saved') {
+        quickState = gameState.quickState;
+        if (!quickState) return;
+        quickPool = quickState.savedPool || null;
+        publishSavedQuick(gameState);
+        if (phase === 'post-game') {
+            stopQuickTimer();
+            showQuickResult(getElapsedMs(quickState.timer));
+        } else {
+            showScreen('screen-quick-combat');
+            renderQuickCombat();
+            startQuickTimer();
+        }
+        return;
+    }
 
     // Roleta de personagens (sorteio por toque em "Parar sorteio")
     if (phase !== 'roll') stopRollCycle();
@@ -1626,9 +1737,10 @@ function finishRoomMatch(updates) {
 // ============================================================
 function renderWaitingRoom() {
     showScreen('screen-waiting-room');
-    const link = window.location.origin + window.location.pathname + '?room=' + roomId;
+    const code = gameState.savedCode || roomId;
+    const link = window.location.origin + window.location.pathname + '?room=' + code;
     document.getElementById('room-link-input').value = link;
-    document.getElementById('waiting-room-code').innerText = roomId;
+    document.getElementById('waiting-room-code').innerText = code;
 
     const list = document.getElementById('waiting-players-list');
     list.innerHTML = '';
@@ -6588,7 +6700,9 @@ document.getElementById('btn-rematch')?.addEventListener('click', async () => {
 
 document.getElementById('btn-close-room')?.addEventListener('click', () => {
     if (!roomRef) return;
+    const canonical = roomId, code = gameState?.savedCode;
     roomRef.remove().then(() => {
+        SavedRooms.releaseAlias(db, code, canonical).catch(() => {});
         localStorage.removeItem('unmatched_role_' + roomId);
         localStorage.removeItem('unmatched_nameidx_' + roomId);
         goHome();
@@ -6827,6 +6941,7 @@ function rerollCurrentQuickMatchHeroes() {
     involvedIndexes.forEach((idx, i) => {
         quickState.players[idx].hero = pool[i];
     });
+    syncSharedQuick(['players']);
 
     renderQuickCombat();
 }
@@ -6999,6 +7114,7 @@ function renderQuickMapDraw(match) {
     }, onlyLarge, (map) => {
         match.map = map;
         firstQuickTimerStart(match);
+        syncSharedQuick(['matches', 'timer', 'startingPlayer']);
         renderQuickMapDraw(match);
         renderQuickStartingPlayer(match);
     });
@@ -7063,6 +7179,7 @@ function stopQuickTimer() {
 
 window.registerFfaWinner = function(winnerIdx) {
     if (!quickState) return;
+    if (gameState?.mode === 'quick-saved') { submitSharedQuickWinner(winnerIdx); return; }
 
     const match = quickState.matches[quickState.matchIndex];
     const elapsed = getElapsedMs(quickState.timer);
@@ -7114,6 +7231,7 @@ window.registerFfaWinner = function(winnerIdx) {
 
 window.registerTeamMatchWinner = function(winnerNum) {
     if (!quickState) return;
+    if (gameState?.mode === 'quick-saved') { submitSharedQuickWinner(winnerNum); return; }
 
     const match = quickState.matches[quickState.matchIndex];
     const elapsed = getElapsedMs(quickState.timer);
@@ -7232,7 +7350,7 @@ window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btn-quick-back').onclick = () => showScreen('screen-box-select');
     document.getElementById('btn-quick-start').onclick = startQuickDraft;
     document.getElementById('btn-quick-again').onclick = () => startQuickSetup();
-    document.getElementById('btn-quick-home').onclick = () => { stopQuickTimer(); showScreen('screen-home'); };
+    document.getElementById('btn-quick-home').onclick = () => { stopQuickTimer(); if (gameState?.mode === 'quick-saved') goHome(); else showScreen('screen-home'); };
     document.getElementById('btn-quick-pause').onclick = () => {
         if (!quickState) return;
         const timer = quickState.timer;
@@ -7240,10 +7358,12 @@ window.addEventListener('DOMContentLoaded', () => {
         if (neverStarted) {
             const match = quickState.matches[quickState.matchIndex];
             firstQuickTimerStart(match);
+            syncSharedQuick(['timer', 'startingPlayer']);
             renderQuickStartingPlayer(match);
             return;
         }
         quickState.timer = quickState.timer.paused ? resumeTimer(quickState.timer) : pauseTimer(quickState.timer);
+        syncSharedQuick(['timer']);
         updateQuickPauseBtn();
     };
 

@@ -67,15 +67,18 @@
         Object.keys(s.pools[r] || {}).forEach(p => { s.revealed[r][p] = true; });
         return log(s, "Personagens revelados nesta rodada.");
     }
-    function beginRound(s, now = Date.now()) {
+    function beginRound(s, now = Date.now(), room = null) {
         const a = analyze(s), pairs = currentPairs(s).filter(p => p.room);
         C.assert(a.current && pairs.length, "Defina os confrontos primeiro.");
-        for (const p of pairs) {
+        const available = C.startable(s.meta, pairs, s.matches);
+        const selected = C.execution(s.meta) === "parallel" ? available : available.filter(p => p.room === (room || available[0]?.room));
+        C.assert(selected.length, "Não há confronto disponível para iniciar.");
+        for (const p of selected) {
             const m = s.matches[p.room], r = m.spec.poolRound;
             C.assert(s.revealed[r]?.[p.a] && s.revealed[r]?.[p.b], "Todos os jogadores dos confrontos devem revelar seus personagens.");
         }
-        for (const p of pairs) if (!s.matches[p.room].begun) s.matches[p.room].begun = now;
-        return log(s, "Todos os confrontos foram liberados juntos.");
+        for (const p of selected) s.matches[p.room].begun = now;
+        return log(s, selected.length > 1 ? "Confrontos liberados juntos." : "Confronto liberado.");
     }
     function choice(s, room, pid) {
         const m = s.matches[room]; if (!m) return null;
@@ -125,9 +128,10 @@
         }
         const pairs = currentPairs(s).filter(p => p.room), r = poolRound(s, a.current);
         if (pairs.some(p => !s.revealed[r]?.[p.a] || !s.revealed[r]?.[p.b])) return revealAll(s);
-        if (pairs.some(p => !s.matches[p.room].begun)) return beginRound(s);
-        const playing = pairs.find(p => C.matchState(s.matches[p.room].spec, s.matches[p.room]).phase === "playing");
-        const waiting = pairs.some(p => !["playing","finished"].includes(C.matchState(s.matches[p.room].spec, s.matches[p.room]).phase));
+        const active = pairs.filter(p => s.matches[p.room].begun && !C.matchState(s.matches[p.room].spec, s.matches[p.room]).winner);
+        if (!active.length && pairs.some(p => !s.matches[p.room].begun)) return beginRound(s);
+        const playing = active.find(p => C.matchState(s.matches[p.room].spec, s.matches[p.room]).phase === "playing");
+        const waiting = active.some(p => !["playing","finished"].includes(C.matchState(s.matches[p.room].spec, s.matches[p.room]).phase));
         if (waiting) { autoDraft(s, random); if (!pairs.some(p => ["playing","finished"].includes(C.matchState(s.matches[p.room].spec, s.matches[p.room]).phase))) throw Error("Escolha indisponível."); return "Escolhas concluídas."; }
         if (playing) return report(s, playing.room, random(2) ? playing.a : playing.b);
         throw Error("Rodada inconsistente.");

@@ -58,6 +58,21 @@
     }
 
     function liveRoomDetails(room, now) {
+        if (room.mode === 'quick-saved' && room.quickState) {
+            const q = room.quickState, match = q.matches?.[q.matchIndex], players = q.players || [];
+            const player = index => ({ index: Number(index), name: players[index]?.name || 'Jogador ' + (Number(index) + 1),
+                hero: heroName(players[index]?.hero) });
+            let sides = [], roster = [], modeLabel = 'Battle Royale';
+            if (match?.type === 'team') {
+                modeLabel = 'Equipes';
+                sides = [q.teams[match.teamA].members.map(player), q.teams[match.teamB].members.map(player)];
+            } else if (match?.players?.length === 2) {
+                modeLabel = '1v1'; sides = match.players.map(i => [player(i)]);
+            } else roster = (match?.players || []).map(i => player(i).name);
+            const currentMs = liveElapsedMs(q.timer, now);
+            return { modeLabel, phaseLabel: 'Em combate', timerLabel: q.timer && !q.timer.paused ? 'Em andamento' : 'Pausado',
+                revealed: true, sides, roster, logs: [], currentMs, totalMs: currentMs, round: Number(q.matchIndex) + 1 };
+        }
         const logs = valuesOf(room.combatLogs)
             .slice()
             .sort((a, b) => (Number(a.round) || 0) - (Number(b.round) || 0))
@@ -316,12 +331,13 @@
 
     function renderRoom(code, room) {
         const details = liveRoomDetails(room, Date.now());
-        const statuses = livePlayerPresence(presence[code], room.mode === 'team' ? 4 : 2, room.presenceVersion);
+        const statuses = livePlayerPresence(presence[code], room.mode === 'quick-saved' ? (room.playerNames || []).length : room.mode === 'team' ? 4 : 2, room.presenceVersion);
         const card = element('article', 'live-room-card');
         const top = element('div', 'live-room-card-top');
         const tags = element('div', 'live-room-tags');
         tags.append(element('span', 'live-mode', details.modeLabel));
         tags.append(element('span', 'live-phase', details.phaseLabel));
+        if (room.savedCode) tags.append(element('span', 'live-created-at', 'Código ' + room.savedCode));
         const created = formatLiveCreatedAt(room.createdAt);
         if (created) {
             const time = element('time', 'live-created-at', 'Criada em ' + created.label);
@@ -516,6 +532,7 @@
             return;
         }
         const target = deleteTarget;
+        const savedCode = rooms?.[target.code]?.savedCode;
         deleting = true;
         confirmButton.disabled = true;
         errorLabel.hidden = true;
@@ -524,6 +541,7 @@
                 if (!isOpenRoom(current) || (current.createdAt ?? null) !== target.createdAt) return;
                 return null;
             }, undefined, false);
+            if (result.committed) await SavedRooms.releaseAlias(db, savedCode, target.code).catch(() => {});
             resetDeleteForm();
             setNotice(result.committed ? 'Sala destruída.' : 'A sala já foi encerrada ou mudou.');
         } catch (error) {
