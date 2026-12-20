@@ -37,18 +37,18 @@ function page(seen = null, homeVisible = true) {
 function descendants(el, tag) { return el.descendants().filter(c => c.tag === tag); }
 
 test("abertura automática mostra somente a versão atual", () => {
-    const p = page("V0.9.9.2#1");
+    const p = page("V0.9.9.4#8");
     const overlay = p.document.getElementById("changelog-overlay");
     assert.ok(overlay);
     const badges = overlay.descendants().filter(c => c.className === "cl-badge");
     assert.deepEqual(badges.map(c => c.textContent), ["V0.9.9.4"]);
     descendants(overlay, "button")[0].fire("click");
-    assert.equal(p.storage.value, "V0.9.9.4#8");
+    assert.equal(p.storage.value, "V0.9.9.4#9");
     assert.equal(p.document.getElementById("changelog-overlay"), undefined);
 });
 
 test("botão Novidades abre todas as versões e permite voltar ao botão", () => {
-    const p = page("V0.9.9.4#8");
+    const p = page("V0.9.9.4#9");
     assert.equal(p.document.getElementById("changelog-overlay"), undefined);
     const link = descendants(p.home, "button")[0];
     link.focus(); link.fire("click");

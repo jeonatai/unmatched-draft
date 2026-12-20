@@ -10,11 +10,16 @@
 .trophy-badges,.summary-podium-inline{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center}
 .trophy-badges{margin-top:.3rem}
 .trophy-place,.summary-podium-inline span{border:1px solid #44404a;border-radius:20px;padding:.16rem .5rem;font-size:.72rem;color:#f2d28b;white-space:nowrap}
-.tournament-summary-card{border-color:#65532d!important;background:linear-gradient(125deg,#29241b,#1e2026)!important;text-align:left}
+.tournament-summary-card{position:relative;border-color:#65532d!important;background:linear-gradient(125deg,#29241b,#1e2026)!important;text-align:left}
 .summary-eyebrow{color:#ffc957;font-weight:700;letter-spacing:.03em}
 .tournament-summary-card h3{margin:.35rem 0 .65rem;color:#ffca60}
 .summary-link{display:inline-block;margin-top:.8rem;color:#ffcf6f;font-weight:700;text-decoration:none}
+.summary-link::after{content:"";position:absolute;inset:0;border-radius:inherit}
 .summary-link:hover,.summary-link:focus{text-decoration:underline}
+.summary-link:focus-visible::after{outline:2px solid #ffcf6f;outline-offset:2px}
+.player-tournament-titles{display:grid;gap:.25rem;margin:.4rem 0}
+.player-tournament-titles a{color:#ffcf6f;font-size:.8rem;text-decoration:none}
+.player-tournament-titles a:hover{text-decoration:underline}
 .summary-date{display:block;color:#a9b3c1;margin-top:.5rem}
 .summary-page{max-width:900px;margin:0 auto;padding:clamp(16px,4vw,48px);color:#eef0f5;font:16px/1.5 system-ui,sans-serif}
 .summary-page a{color:#ffc957}
