@@ -25,6 +25,7 @@
         return Array.from({ length }, () => alphabet[random(alphabet.length)]).join("");
     }
     function maxSwiss(n) { return n % 2 ? n : n - 1; }
+    const maxSwissRounds = 32;
     function heroCapacity(total, players, poolSize, excluded = 0) {
         const required = players * poolSize;
         return { required, available: total - excluded, maxExcluded: Math.max(0, total - required),
@@ -233,7 +234,7 @@
         assert(tournamentCapacity(new Set(allHeroes).size, names.length, poolSize, excluded.size, semifinalFormat, playoffHeroMode).valid, "Personagens insuficientes para as rodadas sem repetição.");
         const swissRounds = elimination === "swiss" ? Number(input.swissRounds) : null;
         assert(elimination !== "swiss" || (Number.isInteger(swissRounds) && swissRounds >= 1 &&
-            swissRounds <= maxSwiss(names.length)), "Quantidade de rodadas suíças inválida.");
+            swissRounds <= maxSwissRounds), "Quantidade de rodadas suíças inválida.");
         return { ownerUid, title, date: input.date, createdAt: now, mode, poolSize, ban, elimination, semifinalFormat, playoffHeroMode,
             heroMode: input.heroMode, roundExecution: input.roundExecution || (elimination === "swiss" ? "parallel" : "sequential"),
             swissRounds, swissPlayoffs: elimination === "swiss" && names.length >= 4, eligible, status: "setup", round: 0,
@@ -244,6 +245,68 @@
         assert(pool.length >= ids.length * size, "Personagens insuficientes para esta rodada.");
         assert(new Set(ids).size === ids.length, "Jogadores repetidos.");
         return Object.fromEntries(ids.map((id, i) => [id, pool.slice(i * size, (i + 1) * size)]));
+    }
+    // Prioriza adversários de pontuação próxima e evita reencontros e folgas repetidas.
+    function suggestPairs(meta, analysis = null, random = randomInt) {
+        if (analysis?.nextStage === "final" && analysis.podium)
+            return [analysis.podium.finalists.slice(), analysis.podium.thirdPlacePlayers.slice()];
+        let ids = (analysis?.active || Object.keys(meta.players)).slice();
+        if (analysis?.nextStage === "semifinal") {
+            const certain = analysis.mustQualify || [];
+            ids = [...certain, ...shuffle(analysis.candidates.filter(id => !certain.includes(id)), random)].slice(0, 4);
+            ids = shuffle(ids, random);
+        } else ids = shuffle(ids, random);
+        if (meta.elimination === "swiss" && analysis?.nextStage === "swiss") {
+            // A busca é limitada e só ocorre ao preparar uma rodada.
+            const points = analysis.points || {}, opponents = analysis.opponents || {};
+            const byeOrder = ids.slice().sort((a, b) => (analysis.byes[a] || 0) - (analysis.byes[b] || 0) || (points[a] || 0) - (points[b] || 0));
+            const byes = ids.length % 2 ? byeOrder.filter(id => !analysis.byes[id] || byeOrder.every(p => analysis.byes[p])) : [null];
+            let attempts = 0;
+            function solve(left, pairs) {
+                if (++attempts > 40000) return null;
+                if (!left.length) return pairs;
+                const [a, ...rest] = left;
+                const key = b => [a, b].sort().join("|"), repeatsAllowed = analysis.current >= maxSwiss(Object.keys(meta.players).length);
+                const candidates = rest.map((b, i) => ({ b, i })).filter(({ b }) => repeatsAllowed || !opponents[key(b)])
+                    .sort((x, y) => (analysis.meetings?.[key(x.b)] || 0) - (analysis.meetings?.[key(y.b)] || 0) ||
+                        Math.abs((points[a] || 0) - (points[x.b] || 0)) - Math.abs((points[a] || 0) - (points[y.b] || 0)));
+                for (const { b, i } of candidates) {
+                    const found = solve(rest.filter((_, j) => i !== j), [...pairs, [a, b]]);
+                    if (found) return found;
+                }
+                return null;
+            }
+            for (const bye of byes) {
+                const ordered = ids.filter(id => id !== bye).sort((a, b) => (points[b] || 0) - (points[a] || 0));
+                const pairs = solve(ordered, bye ? [[bye, null]] : []);
+                if (pairs) return pairs;
+            }
+            return null;
+        }
+        if (meta.elimination === "double" && analysis && ids.length > 2) {
+            const groups = new Map();
+            ids.forEach(id => { const n = analysis.losses[id] || 0; if (!groups.has(n)) groups.set(n, []); groups.get(n).push(id); });
+            return [...groups.values()].flatMap(group => {
+                const pairs = []; for (let i = 0; i < group.length; i += 2) pairs.push([group[i], group[i + 1] || null]); return pairs;
+            });
+        }
+        const pairs = []; for (let i = 0; i < ids.length; i += 2) pairs.push([ids[i], ids[i + 1] || null]);
+        return pairs;
+    }
+    function arenaPlan(pairs, maps, usedMaps = [], random = randomInt) {
+        assert(Array.isArray(maps) && maps.length, "Nenhum mapa disponível para o torneio.");
+        const unique = [...new Map(maps.filter(m => m && m.nome && m.img).map(m => [m.nome, m])).values()];
+        assert(unique.length, "Nenhum mapa disponível para o torneio.");
+        let used = new Set(usedMaps), roundUsed = new Set();
+        return pairs.map(([a, b]) => {
+            if (!b) return null;
+            let available = unique.filter(m => !used.has(m.nome) && !roundUsed.has(m.nome));
+            if (!available.length) available = unique.filter(m => !roundUsed.has(m.nome));
+            if (!available.length) available = unique;
+            const map = available[random(available.length)];
+            used.add(map.nome); roundUsed.add(map.nome);
+            return { first: random(2) ? b : a, map: { nome: map.nome, img: map.img } };
+        });
     }
     function matchState(spec, record = {}) {
         const { a, b, mode, ban } = spec;
@@ -359,7 +422,7 @@
     }
     function analyze(meta, schedule, matches = {}) {
         const ids = Object.keys(meta.players), losses = Object.fromEntries(ids.map(p => [p, 0]));
-        const points = { ...losses }, byes = { ...losses }, opponents = {};
+        const points = { ...losses }, byes = { ...losses }, opponents = {}, meetings = {};
         const rounds = entries(schedule).sort(([a], [b]) => Number(a) - Number(b));
         const swiss = meta.elimination === "swiss", playoffs = hasPlayoffs(meta), limit = Number(meta.swissRounds);
         let complete = false, current = 0;
@@ -373,7 +436,9 @@
                     }
                     winners[current].push(pair.a); continue;
                 }
-                if (swiss && current <= limit) opponents[[pair.a, pair.b].sort().join("|")] = true;
+                if (swiss && current <= limit) {
+                    const key = [pair.a, pair.b].sort().join("|"); opponents[key] = true; meetings[key] = (meetings[key] || 0) + 1;
+                }
                 const record = matches[pair.room] || {};
                 const st = matchState(record.spec || { a: pair.a, b: pair.b, mode: meta.mode, ban: meta.ban }, record);
                 if (!st.winner) { complete = false; continue; }
@@ -427,7 +492,7 @@
                 third: third?.winner || null, fourth: third?.winner ? (third.winner === third.pair.a ? third.pair.b : third.pair.a) : null };
         }
         if (finished && !placements && meta.placements) { placements = meta.placements; champions = [placements.first]; }
-        return { losses, points, byes, opponents, active, complete, current, finished, champions,
+        return { losses, points, byes, opponents, meetings, active, complete, current, finished, champions,
             ranking, nextStage, mustQualify, candidates, podium, placements };
     }
     function validatePairs(meta, analysis, pairs) {
@@ -459,7 +524,7 @@
         if (meta.elimination === "swiss") {
             assert(pairs.filter(p => !p[1]).length === active.length % 2, "O suíço permite uma folga apenas com número ímpar.");
             if (analysis) for (const [a, b] of pairs) {
-                if (b) assert(!analysis.opponents[[a, b].sort().join("|")], "O confronto já ocorreu.");
+                if (b) assert(!analysis.opponents[[a, b].sort().join("|")] || analysis.current >= maxSwiss(Object.keys(meta.players).length), "O confronto já ocorreu.");
                 else if (analysis.byes[a]) assert(!active.some(p => !analysis.byes[p]), "Dê a folga a alguém que ainda não recebeu.");
             }
         }
@@ -469,5 +534,5 @@
         if (active.length === 2) assert(pairs.length === 1 && pairs[0][1], "A final precisa de dois jogadores.");
         return true;
     }
-    return { norm, values, entries, assert, randomInt, shuffle, code, maxSwiss, heroCapacity, tournamentCapacity, semifinalFormats, playoffHeroModes, formatFor, isSemifinal, roundPool, poolNumber, preparePool, heroHistory, seedSemifinal, finalPlacements, createSemifinalDraft, draftTurn, draftOptions, pickSemifinal, finishSemifinalDraft, execution, managedStarts, startable, create, deal, matchState, choices, hasPlayoffs, roundLabel, placementLabel, pairPlacement, semifinalPodium, standings, publicStandings, previousMeetings, analyze, validatePairs };
+    return { norm, values, entries, assert, randomInt, shuffle, code, maxSwiss, maxSwissRounds, heroCapacity, tournamentCapacity, semifinalFormats, playoffHeroModes, formatFor, isSemifinal, roundPool, poolNumber, preparePool, heroHistory, seedSemifinal, finalPlacements, createSemifinalDraft, draftTurn, draftOptions, pickSemifinal, finishSemifinalDraft, execution, managedStarts, startable, create, deal, suggestPairs, arenaPlan, matchState, choices, hasPlayoffs, roundLabel, placementLabel, pairPlacement, semifinalPodium, standings, publicStandings, previousMeetings, analyze, validatePairs };
 });

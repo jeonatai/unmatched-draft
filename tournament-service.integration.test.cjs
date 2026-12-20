@@ -22,6 +22,10 @@ const apps = ["tournament-admin-v2", "tournament-player-v2", "tournament-probe-v
 });
 require("./tournament-firebase.js");
 const F = global.TournamentFirebase;
+F.configureMaps(Array.from({ length: 30 }, (_, i) => ({ nome: "Mapa " + i, img: "maps/" + i + ".webp" })));
+const deviceStorage = new Map();
+global.localStorage = { getItem: k => deviceStorage.get(k) || null, setItem: (k, v) => deviceStorage.set(k, v),
+    removeItem: k => deviceStorage.delete(k) };
 let env, adminUid;
 async function completeInitialSemifinal(code) {
     const b = await F.bundle(code);
@@ -198,4 +202,34 @@ test("destruição exige a conta criadora e preserva os posts existentes", async
     assert.equal(marker.meta.status, "deleted"); assert.equal(marker.matches, undefined);
     assert.equal((await apps[0].database().ref("tournamentIndexV2/" + code).get()).val(), null);
     assert((await apps[0].database().ref("posts/tv2_" + code + "_room_1").get()).exists());
+});
+
+for (const mode of ["single", "bestof3"]) test("sala de torneio, acesso do aparelho e banimentos · " + mode, async () => {
+    await F.adminLogin("admin@example.org", "Senha-segura-123");
+    const code = await F.create({ title: "Arena", date: Date.now(), names: ["Ana", "Bia"], mode,
+        poolSize: 4, ban: true, elimination: "single", heroMode: "round", roundExecution: "parallel" },
+        Array.from({ length: 12 }, (_, i) => "Arena " + i));
+    await F.autoPair(code);
+    let b = await F.bundle(code), room = b.schedule[1].m0.room, spec = b.matches[room].spec;
+    assert(spec.map.img && ["p0", "p1"].includes(spec.first));
+    assert.equal(await F.findRoomCode(spec.entryCode), code);
+    await F.setRoomCode(code, room, "ABC123");
+    assert.equal(await F.findRoomCode(spec.entryCode), null);
+    assert.equal(await F.findRoomCode("ABC123"), code);
+    for (const pid of ["p0", "p1"]) { await F.deviceLogin(code, pid); await F.draw(code, pid, "1"); }
+    await F.start(code); await F.startRound(code);
+    async function act(pid, phase) {
+        await F.deviceLogin(code, pid);
+        const v = await F.openPlayer(code, pid); assert.equal(v.action.kind, phase);
+        const result = await F.playerAction(code, pid, "choose", v.action.heroes[0]);
+        assert.equal(result.warning, "");
+    }
+    await act("p0", "save"); await act("p1", "save");
+    await act("p0", "ban"); await act("p1", "ban");
+    if (mode === "bestof3") { await act("p0", "final"); await act("p1", "final"); }
+    await F.playerLogout();
+    assert.equal((await F.resumePlayer(code)).pid, "p1");
+    const v = await F.openPlayer(code, "p1");
+    assert.equal(v.state.phase, "choose");
+    assert(!v.action.heroes.includes(v.record.draft.bans.p0));
 });

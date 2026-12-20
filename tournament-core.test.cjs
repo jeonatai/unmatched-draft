@@ -214,3 +214,24 @@ for (const cfg of [
         }
     }
 });
+
+test("arena sorteia primeiro e mapas sem repetir até esgotar", () => {
+    const maps = ["A", "B", "C", "D"].map(nome => ({ nome, img: nome + ".webp" }));
+    const pairs = [["p0", "p1"], ["p2", "p3"], ["p4", "p5"], ["p6", null]];
+    const arena = C.arenaPlan(pairs, maps, ["A"], () => 0);
+    assert.deepEqual(arena.map(x => x?.map.nome || null), ["B", "C", "D", null]);
+    assert.deepEqual(arena.map(x => x?.first || null), ["p0", "p2", "p4", null]);
+    const exhausted = C.arenaPlan(pairs, maps.slice(0, 3), ["A", "B", "C"], () => 0);
+    assert.equal(new Set(exhausted.filter(Boolean).map(x => x.map.nome)).size, 3);
+});
+
+test("suíço sugere pares e permite seis rodadas para seis jogadores", () => {
+    const meta = C.create(input({ names: ["A", "B", "C", "D", "E", "F"], elimination: "swiss", swissRounds: 6 }), "admin", heroes);
+    const a = { active: Object.keys(meta.players), current: 1, nextStage: "swiss", points: { p0: 1, p1: 1 },
+        byes: {}, opponents: { "p0|p1": true }, meetings: { "p0|p1": 1 } };
+    const pairs = C.suggestPairs(meta, a, () => 0);
+    assert(C.validatePairs(meta, a, pairs));
+    assert(!pairs.some(p => p.includes("p0") && p.includes("p1")));
+    a.current = 5;
+    assert(C.validatePairs(meta, a, [["p0", "p1"], ["p2", "p3"], ["p4", "p5"]]));
+});

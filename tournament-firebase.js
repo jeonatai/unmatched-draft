@@ -3,7 +3,8 @@
     "use strict";
     const Core = root.TournamentCore;
     const TIMESTAMP = () => firebase.database.ServerValue.TIMESTAMP;
-    let apps, checked;
+    let apps, checked, arenaMaps = [];
+    function configureMaps(maps) { arenaMaps = (maps || []).filter(m => m?.nome && m?.img); }
     function setup() {
         if (apps) return apps;
         if (typeof firebase === "undefined" || !firebase.auth || typeof firebaseConfig === "undefined") {
@@ -52,11 +53,12 @@
         });
         return a._tournamentReady;
     }
-    async function sessionPersistence(a) {
-        try { await a.setPersistence(firebase.auth.Auth.Persistence.SESSION); }
+    async function sessionPersistence(a, persistent = false) {
+        try { await a.setPersistence(persistent ? firebase.auth.Auth.Persistence.LOCAL : firebase.auth.Auth.Persistence.SESSION); }
         catch (e) {
             if (e.code !== "auth/unsupported-persistence-type") throw e;
-            await a.setPersistence(firebase.auth.Auth.Persistence.NONE);
+            try { await a.setPersistence(firebase.auth.Auth.Persistence.SESSION); }
+            catch (_) { await a.setPersistence(firebase.auth.Auth.Persistence.NONE); }
         }
     }
     async function adminLogin(email, password) {
@@ -81,7 +83,7 @@
         Core.assert(meta?.status !== "deleted" && p && password.length >= 8, "Escolha um jogador e use uma senha de pelo menos 8 caracteres.");
         const email = pid + "." + p.generation + "." + code + "@tournament.unmatched.example";
         const a = auth("player");
-        await sessionPersistence(a);
+        await sessionPersistence(a, true);
         const existing = await read("player", code, "members/" + pid);
         let credential;
         if (existing) credential = await a.signInWithEmailAndPassword(email, password);
@@ -106,6 +108,38 @@
         }
         return { code, pid, uid };
     }
+    const deviceKey = (code, pid, generation) => "unmatched_tournament_device_" + code + "_" + pid + "_" + generation;
+    function deviceRead(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
+    function deviceWrite(key, value) { try { localStorage.setItem(key, value); return true; } catch (_) { return false; } }
+    function deviceSecret() {
+        const bytes = new Uint8Array(32); globalThis.crypto.getRandomValues(bytes);
+        return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+    }
+    async function deviceLogin(raw, pid) {
+        const code = cleanCode(raw), meta = await read("player", code, "meta"), p = meta?.players?.[pid];
+        Core.assert(p && meta.status !== "deleted", "Jogador ou torneio não encontrado.");
+        const key = deviceKey(code, pid, p.generation), existing = await read("player", code, "members/" + pid);
+        let secret = deviceRead(key);
+        const current = await playerIdentity(code);
+        if (current?.pid === pid) { deviceWrite("unmatched_tournament_active_" + code, pid); return current; }
+        if (!secret && existing) throw Error("Este nome está vinculado a outro aparelho. Peça ao administrador para liberar o acesso ou use a senha antiga uma vez.");
+        if (!secret) {
+            secret = deviceSecret();
+            Core.assert(deviceWrite(key, secret), "Ative o armazenamento do navegador para entrar sem senha.");
+        }
+        const identity = await playerLogin(code, pid, secret);
+        deviceWrite("unmatched_tournament_active_" + code, pid);
+        return identity;
+    }
+    async function resumePlayer(raw) {
+        const code = cleanCode(raw), pid = deviceRead("unmatched_tournament_active_" + code);
+        if (!pid) return null;
+        const current = await playerIdentity(code);
+        if (current?.pid === pid) return current;
+        try { return await deviceLogin(code, pid); } catch (_) { return null; }
+    }
+    function forgetActive(raw) { try { localStorage.removeItem("unmatched_tournament_active_" + cleanCode(raw)); } catch (_) {} }
+    function rememberPlayer(raw, pid) { deviceWrite("unmatched_tournament_active_" + cleanCode(raw), pid); }
     async function playerIdentity(raw) {
         const code = cleanCode(raw);
         await authReady("player");
@@ -142,7 +176,44 @@
     }
     function summary(code, meta) {
         return { code, title: meta.title, date: meta.date, mode: meta.mode, poolSize: meta.poolSize,
-            ban: meta.ban, elimination: meta.elimination, status: meta.status, round: meta.round };
+            ban: meta.ban, elimination: meta.elimination, status: meta.status, round: meta.round,
+            ...(meta.roomCodes ? { roomCodes: meta.roomCodes } : {}) };
+    }
+    async function reserveCodes(b, count, requested = [], previous = []) {
+        const index = (await db("admin").ref("tournamentIndexV2").get()).val() || {};
+        const used = new Set([...Object.keys(b.meta.roomCodes || {}), ...Object.values(index).flatMap(t => Object.keys(t.roomCodes || {}))]);
+        const result = [];
+        for (let i = 0; i < count; i++) {
+            const old = previous[i]?.entryCode, wanted = String(requested[i] || "").trim().toLowerCase();
+            if (old && (!wanted || wanted === old)) { result.push(old); continue; }
+            if (wanted) Core.assert(/^[a-z0-9]{6}$/.test(wanted), "O código da sala deve ter 6 letras ou números.");
+            let found = "";
+            for (let attempt = 0; attempt < 12 && !found; attempt++) {
+                const code = wanted || Core.code(Core.randomInt, 6);
+                const occupied = used.has(code) || (await db("admin").ref("rooms/" + code.toUpperCase()).get()).exists();
+                if (!occupied) found = code;
+                else if (wanted) throw Error("O código " + wanted.toUpperCase() + " já está em uso.");
+            }
+            Core.assert(found, "Não foi possível gerar um código de sala. Tente novamente.");
+            used.add(found); result.push(found);
+        }
+        return result;
+    }
+    async function planArena(b, pairs, requested = [], previous = []) {
+        const usedMaps = Object.values(b.matches || {}).map(m => m.spec?.map?.nome).filter(Boolean);
+        const plans = Core.arenaPlan(pairs, arenaMaps, usedMaps);
+        const codes = await reserveCodes(b, pairs.length, requested, previous);
+        return plans.map((plan, i) => plan && ({ ...plan, ...(previous[i]?.first ? { first: previous[i].first } : {}),
+            ...(previous[i]?.map ? { map: previous[i].map } : {}), entryCode: codes[i] }));
+    }
+    function roomCodes(matches) {
+        return Object.fromEntries(Object.values(matches || {}).filter(m => m.spec?.entryCode).map(m => [m.spec.entryCode, true]));
+    }
+    async function findRoomCode(raw) {
+        const code = String(raw || "").trim().toLowerCase();
+        if (!/^[a-z0-9]{6}$/.test(code)) return null;
+        const index = (await db("player").ref("tournamentIndexV2").get()).val() || {};
+        return Object.values(index).find(t => ["setup", "running"].includes(t.status) && t.roomCodes?.[code])?.code || null;
     }
     async function bundle(raw) {
         const code = cleanCode(raw), b = await read("admin", code);
@@ -164,7 +235,8 @@
         return { mode: "single", timestamp: r.endedAt, durationMs,
             tournament: { code: code.toUpperCase(), key: code, room, title: meta.title, round: spec.round, fight: String(n) },
             participants: [spec.a, spec.b].map((p, i) => ({ name: names[p].name, hero: heroes[p], colorClass: "player-" + (i + 1), won: r.winner === p })),
-            combats: [{ round: 1, p1Hero: heroes[spec.a], p2Hero: heroes[spec.b], winnerName: names[r.winner].name, durationMs }] };
+            combats: [{ round: 1, p1Hero: heroes[spec.a], p2Hero: heroes[spec.b], winnerName: names[r.winner].name,
+                durationMs, ...(spec.map ? { mapName: spec.map.nome } : {}) }] };
     }
     function heroKey(name) { return btoa(unescape(encodeURIComponent(name))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, ""); }
     async function heroContribution(role, eventId, name, contribution) {
@@ -223,16 +295,16 @@
         const [spec, begun, draft, started, results] = await Promise.all(
             ["spec", "begun", "draft", "started", "results"].map(s => read("player", code, prefix + s)));
         const sealed = {};
-        for (let n = 1; n <= (spec.mode === "bestof3" ? 3 : 1); n++) {
-            const own = await read("player", code, prefix + "sealed/" + n + "/" + pid);
-            if (!own) continue;
+        await Promise.all(Array.from({ length: spec.mode === "bestof3" ? Math.min(3, Object.keys(results || {}).length + 1) : 1 }, async (_, i) => {
+            const n = i + 1, own = await read("player", code, prefix + "sealed/" + n + "/" + pid);
+            if (!own) return;
             sealed[n] = { [pid]: own };
             const other = spec.a === pid ? spec.b : spec.a;
             try {
                 const theirs = await read("player", code, prefix + "sealed/" + n + "/" + other);
                 if (theirs) sealed[n][other] = theirs;
             } catch (e) { if (!permission(e)) throw e; }
-        }
+        }));
         const record = { spec, begun, draft: draft || {}, started: started || {}, results: results || {}, sealed };
         const st = Core.matchState(spec, record);
         if (st.phase === "starting") {
@@ -288,12 +360,13 @@
             const st = Core.matchState(m.spec, m), picks = st.phase === "playing" ? (m.sealed?.[st.fightNo] || {}) : {};
             live[id] = { a: p.a, b: p.b, round: Number(round), state: st.phase, fightNo: st.fightNo,
                 ...(p.placement ? { placement: p.placement } : {}),
+                ...(m.spec.map ? { map: m.spec.map, first: m.spec.first } : {}),
                 scoreA: st.score[p.a], scoreB: st.score[p.b], history: publicHistory(m.spec, st),
                 startedAt: st.phase === "playing" ? st.startedAt : null, heroA: picks[p.a] || null, heroB: picks[p.b] || null };
         }
         return live;
     }
-    function scheduleRound(b, meta, round, pairs, analysis) {
+    function scheduleRound(b, meta, round, pairs, analysis, arena) {
         const code = b.code, base = path(code), schedule = {}, changes = {}, records = { ...(b.matches || {}) }, links = {}, assignments = {};
         const poolRound = Core.roundPool(meta, round), format = Core.formatFor(meta, Number(meta.semifinalRound) === round);
         pairs.forEach(([a, opponent], i) => {
@@ -301,7 +374,8 @@
             if (!bId) { schedule[key] = { a }; return; }
             const room = Core.code(Core.randomInt, 10), liveId = "r" + round + "m" + i;
             const placement = analysis?.nextStage === "final" ? Core.pairPlacement(analysis.podium, a, bId) : "";
-            const spec = { a, b: bId, round, poolRound, mode: format.mode, ban: format.ban, liveId, ...(placement ? { placement } : {}) };
+            const spec = { a, b: bId, round, poolRound, mode: format.mode, ban: format.ban, liveId,
+                ...arena[i], ...(placement ? { placement } : {}) };
             schedule[key] = { a, b: bId, room, liveId, ...(placement ? { placement } : {}) };
             changes[base + "/matches/" + room] = records[room] = { spec };
             links[liveId] = room;
@@ -320,7 +394,7 @@
             drawRecord(round, prepared.key, prepared.pool, pairs.flat().filter(Boolean));
         return changes;
     }
-    async function pair(raw, pairs, markedSemifinal = false) {
+    async function pair(raw, pairs, markedSemifinal = false, requestedCodes = []) {
         const b = await bundle(raw), analysis = Core.analyze(b.meta, b.schedule, snapshotMatches(b));
         Core.assert(b.meta.status === "setup" || (b.meta.status === "running" && analysis.complete && !analysis.finished),
             "Termine a rodada atual antes de definir a próxima.");
@@ -333,9 +407,52 @@
             semifinalDraftVersion: podium ? 1 : null } : {}),
             ...(analysis.podium && analysis.nextStage === "final" ? { semifinalRound: analysis.podium.round, podiumRound: round } : {}),
             ...(Core.hasPlayoffs(b.meta) ? { swissPlayoffs: true } : {}) });
-        Object.assign(changes, scheduleRound(b, meta, round, pairs, analysis));
+        const arena = await planArena(b, pairs, requestedCodes);
+        meta.roomCodes = { ...(meta.roomCodes || {}), ...Object.fromEntries(arena.filter(Boolean).map(p => [p.entryCode, true])) };
+        changes["tournamentIndexV2/" + b.code] = summary(b.code, meta);
+        Object.assign(changes, scheduleRound(b, meta, round, pairs, analysis, arena));
         if (podium) changes[path(b.code) + "/semifinalDraft"] = Core.createSemifinalDraft(meta, b.schedule || {}, b.matches || {}, b.pools || {}, pairs.flat(), round);
         await update("admin", changes);
+    }
+    async function autoPair(raw) {
+        const b = await bundle(raw), a = b.meta.round ? Core.analyze(b.meta, b.schedule, b.matches) : null;
+        const pairs = Core.suggestPairs(b.meta, a);
+        Core.assert(pairs, "Não foi possível evitar reencontros. Defina os confrontos manualmente.");
+        await pair(b.code, pairs);
+    }
+    async function prepareArena(raw) {
+        const b = await bundle(raw), matches = { ...b.matches }, changes = {};
+        const needsArena = m => m.spec?.round === b.meta.round && !Core.matchState(m.spec, m).winner &&
+            (!m.spec.entryCode || !m.spec.map || !m.spec.first);
+        if (!Object.values(matches).some(needsArena)) return;
+        const rounds = [b.meta.round];
+        for (const round of rounds) {
+            const items = Object.entries(matches).filter(([, m]) => m.spec?.round === round && !Core.matchState(m.spec, m).winner);
+            const pairs = items.map(([, m]) => [m.spec.a, m.spec.b]);
+            const arena = await planArena({ ...b, matches }, pairs, [], items.map(([, m]) => m.spec));
+            items.forEach(([id, m], i) => {
+                matches[id] = { ...m, spec: { ...m.spec, ...arena[i] } };
+                const spec = matches[id].spec, prefix = path(b.code) + "/matches/" + id + "/spec/";
+                for (const key of ["entryCode", "first", "map"]) if (!m.spec[key]) changes[prefix + key] = spec[key];
+                if (spec.liveId && spec.map) {
+                    changes["tournamentLiveV2/" + b.code + "/" + spec.liveId + "/map"] = spec.map;
+                    changes["tournamentLiveV2/" + b.code + "/" + spec.liveId + "/first"] = spec.first;
+                }
+            });
+            b.meta.roomCodes = roomCodes(matches);
+        }
+        const c = bumpMeta(b, { roomCodes: roomCodes(matches) });
+        Object.assign(changes, c.changes);
+        await update("admin", changes);
+    }
+    async function setRoomCode(raw, room, requested) {
+        const b = await bundle(raw), m = b.matches?.[room];
+        Core.assert(m?.spec, "Confronto não encontrado.");
+        const [entryCode] = await reserveCodes(b, 1, [requested], [m.spec]);
+        const matches = { ...b.matches, [room]: { ...m, spec: { ...m.spec, entryCode } } };
+        const c = bumpMeta(b, { roomCodes: roomCodes(matches) });
+        c.changes[path(b.code) + "/matches/" + room + "/spec/entryCode"] = entryCode;
+        await update("admin", c.changes);
     }
     async function semifinalView(raw, pid) {
         const code = cleanCode(raw);
@@ -383,7 +500,7 @@
         const b = await bundle(raw);
         Core.assert(b.meta.status === "running", "Rodada indisponível.");
         const available = Core.startable(b.meta, b.schedule?.[b.meta.round], b.matches || {}), changes = {};
-        const selected = Core.execution(b.meta) === "parallel" ? available : available.filter(p => p.room === room);
+        const selected = Core.execution(b.meta) === "parallel" ? available : (room ? available.filter(p => p.room === room) : available.slice(0, 1));
         Core.assert(selected.length, "Não há confronto disponível para iniciar.");
         for (const p of selected) {
             const m = b.matches[p.room], r = m.spec.poolRound;
@@ -393,7 +510,8 @@
             const key = Object.keys(b.schedule?.[b.meta.round] || {}).find(k => b.schedule[b.meta.round][k].room === p.room);
             const liveId = p.liveId || "r" + b.meta.round + key;
             changes["tournamentLiveV2/" + b.code + "/" + liveId] = { a: p.a, b: p.b, round: b.meta.round,
-                ...(p.placement ? { placement: p.placement } : {}), state: st.phase, fightNo: st.fightNo, scoreA: st.score[p.a], scoreB: st.score[p.b] };
+                ...(p.placement ? { placement: p.placement } : {}), ...(m.spec.map ? { map: m.spec.map, first: m.spec.first } : {}),
+                state: st.phase, fightNo: st.fightNo, scoreA: st.score[p.a], scoreB: st.score[p.b] };
         }
         Core.assert(Object.keys(changes).length, "Os confrontos já foram iniciados.");
         await update("admin", changes);
@@ -550,7 +668,7 @@
         return Object.entries(b.schedule || {}).filter(([r]) => Number(r) >= round).flatMap(([, pairs]) =>
             Object.values(pairs).filter(p => p.room && b.matches?.[p.room]).map(p => [p.room, b.matches[p.room]]));
     }
-    async function correctPairs(raw, round, pairs, markedSemifinal = false) {
+    async function correctPairs(raw, round, pairs, markedSemifinal = false, requestedCodes = []) {
         const b = await bundle(raw);
         Core.assert(Number.isInteger(round) && round >= 1 && round <= b.meta.round, "Rodada inválida.");
         const t = trimBundle(b, round), prior = Core.analyze(b.meta, t.schedule, t.matches);
@@ -566,6 +684,11 @@
         const nextMeta = { ...b.meta, semifinalRound: semiRound, podiumRound, semifinalDraftVersion: draftVersion }, poolRound = Core.roundPool(nextMeta, round);
         const format = Core.formatFor(nextMeta, semi);
         const oldPairs = b.schedule[round] || {}, nextPairs = {}, assignments = {}, links = {}, live = {}, removed = [];
+        const previous = pairs.map(([a, q], i) => {
+            const old = oldPairs["m" + i];
+            return old?.a === a && old?.b === q ? b.matches?.[old.room]?.spec : null;
+        });
+        const arena = await planArena(b, pairs, requestedCodes, previous);
         for (const [key, old] of Object.entries(oldPairs)) {
             if (!old.room) continue;
             const next = pairs[Number(key.slice(1))];
@@ -584,14 +707,15 @@
             const oldSpec = b.matches?.[room]?.spec;
             const unchanged = !newDraft && old?.a === a && old?.b === other && oldSpec && oldSpec.mode === format.mode &&
                 oldSpec.ban === format.ban && oldSpec.poolRound === poolRound;
-            const record = unchanged ? b.matches[room] : { spec: { a, b: other, round, poolRound,
-                mode: format.mode, ban: format.ban, liveId, ...(placement ? { placement } : {}) } };
+            const record = unchanged ? { ...b.matches[room], spec: { ...oldSpec, ...arena[i] } } : { spec: { a, b: other, round, poolRound,
+                mode: format.mode, ban: format.ban, liveId, ...arena[i], ...(placement ? { placement } : {}) } };
             if (unchanged && placement) record.spec = { ...record.spec, placement };
             t.matches[room] = record;
             nextPairs[key] = { a, b: other, room, liveId, ...(placement ? { placement } : {}) };
             assignments[a] = { room, round, poolRound }; assignments[other] = { room, round, poolRound }; links[liveId] = room;
             const st = Core.matchState(record.spec, record), picks = st.startedAt ? record.sealed?.[st.fightNo] || {} : {};
             live[liveId] = { a, b: other, round, state: st.phase, fightNo: st.fightNo, history: publicHistory(record.spec, st),
+                ...(record.spec.map ? { map: record.spec.map, first: record.spec.first } : {}),
                 scoreA: st.score[a], scoreB: st.score[other], startedAt: st.startedAt || null,
                 heroA: picks[a] || null, heroB: picks[other] || null };
         });
@@ -604,6 +728,8 @@
             drawRecord(round, prepared.key, prepared.pool, pairs.flat().filter(Boolean));
         if (!semiRound || semiRound > round) changes[path(b.code) + "/semifinalDraft"] = null;
         t.schedule[round] = nextPairs;
+        meta.roomCodes = roomCodes(t.matches);
+        changes["tournamentIndexV2/" + b.code] = summary(b.code, meta);
         for (const k of ["schedule", "matches", "pools", "drawn"]) changes[path(b.code) + "/" + k] = t[k];
         changes[path(b.code) + "/assignments"] = assignments; changes[path(b.code) + "/liveLinks"] = links;
         changes["tournamentLiveV2/" + b.code] = liveSnapshot(meta, t.schedule, t.matches);
@@ -629,6 +755,7 @@
             const t = trimBundle(b, round + 1);
             t.matches[room] = updated;
             const c = bumpMeta(b, { status: "running", round, champions: null, placements: null, placementCoins: null,
+                roomCodes: roomCodes(t.matches),
                 ...(Number(b.meta.semifinalRound) > round ? { semifinalRound: null, podiumRound: null, semifinalDraftVersion: null } : {}) });
             changes = c.changes;
             if (Number(b.meta.semifinalRound) > round) changes[path(b.code) + "/semifinalDraft"] = null;
@@ -671,16 +798,51 @@
         }
         await ref("player", code, "drawn/" + round + "/" + pid).set(true);
     }
-    root.TournamentFirebase = { cleanCode, checkRules, adminLogin, adminUser, playerLogin, playerIdentity, create, read,
+    function watch(raw, options, changed, connection, failed) {
+        const code = cleanCode(raw), role = options.admin ? "admin" : "player", unsub = [];
+        function listen(r, cb) {
+            r.on("value", cb, failed); unsub.push(() => r.off("value", cb));
+        }
+        if (options.admin) listen(ref(role, code), changed);
+        else {
+            for (const sub of ["meta", "members", "drawn"]) listen(ref(role, code, sub), changed);
+            listen(db(role).ref("tournamentLiveV2/" + code), changed);
+            if (options.pid) listen(ref(role, code, "assignments/" + options.pid), changed);
+            if (options.room && options.pid) {
+                const base = "matches/" + options.room + "/";
+                for (const sub of ["draft", "started", "results", ...[1, 2, 3].map(n => "sealed/" + n + "/" + options.pid)])
+                    listen(ref(role, code, base + sub), changed);
+            }
+        }
+        listen(db(role).ref(".info/connected"), snap => connection(!!snap.val()));
+        return () => unsub.forEach(off => off());
+    }
+    function watchLive(changed, failed) {
+        const index = db("player").ref("tournamentIndexV2"), listeners = new Map();
+        const onIndex = snap => {
+            const entries = Object.values(snap.val() || {}).filter(t => ["setup", "running"].includes(t.status));
+            const active = new Set(entries.map(t => t.code));
+            for (const [code, off] of listeners) if (!active.has(code)) { off(); listeners.delete(code); }
+            for (const code of active) if (!listeners.has(code)) {
+                const r = db("player").ref("tournamentLiveV2/" + code), cb = () => changed();
+                r.on("value", cb, failed); listeners.set(code, () => r.off("value", cb));
+            }
+            changed();
+        };
+        index.on("value", onIndex, failed);
+        return () => { index.off("value", onIndex); listeners.forEach(off => off()); };
+    }
+    root.TournamentFirebase = { configureMaps, cleanCode, checkRules, adminLogin, adminUser, playerLogin, playerIdentity,
+        deviceLogin, resumePlayer, forgetActive, rememberPlayer, findRoomCode, watch, watchLive, create, read, autoPair, prepareArena, setRoomCode,
         bundle, summary, pair, start, startRound, setExecution, setSemifinalFormat, setPlayoffHeroMode, semifinalView, chooseSemifinal, completeSemifinalDraft, downloadHistory, finish, status, destroy, resetPassword, rename, republish, correctPairs, correctResult,
         syncLive: async raw => { const b = await bundle(raw); await update("admin", { ["tournamentLiveV2/" + b.code]: liveSnapshot(b.meta, b.schedule, b.matches || {}) }); },
         openPlayer, playerAction, draw,
         adminLogout: () => auth("admin").signOut(), playerLogout: () => auth("player").signOut(),
         liveMatches: async raw => (await db("player").ref("tournamentLiveV2/" + cleanCode(raw)).get()).val() || {},
         list: async () => { await checkRules(); return (await db("player").ref("tournamentIndexV2").get()).val() || {}; },
-        live: async raw => { const code = cleanCode(raw); return { meta: await root.TournamentFirebase.meta(code),
-            matches: (await db("player").ref("tournamentLiveV2/" + code).get()).val() || {},
-            drawn: await read("player", code, "drawn") || {} }; },
+        live: async raw => { const code = cleanCode(raw); const [meta, live] = await Promise.all([
+            root.TournamentFirebase.meta(code), db("player").ref("tournamentLiveV2/" + code).get()]);
+            return { meta, matches: live.val() || {} }; },
         meta: async raw => { const meta = await read("player", cleanCode(raw), "meta"); return meta?.status === "deleted" ? null : meta; },
         members: async raw => await read("player", cleanCode(raw), "members") || {},
         drawn: async raw => await read("player", cleanCode(raw), "drawn") || {}

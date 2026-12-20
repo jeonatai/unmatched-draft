@@ -1450,6 +1450,17 @@ async function tryJoinRoom() {
         const target = await SavedRooms.resolve(db, roomId);
         roomId = target.canonical;
     } catch (error) {
+        if (window.TournamentFirebase?.findRoomCode && window.openTournamentRoom) {
+            try {
+                const tournament = await window.TournamentFirebase.findRoomCode(roomId);
+                if (tournament) {
+                    const code = roomId; roomId = null;
+                    showScreen('screen-home');
+                    window.openTournamentRoom(tournament, code);
+                    return;
+                }
+            } catch (_) { /* Mantém a mensagem da tentativa original. */ }
+        }
         showJoinError(error.message || 'Não foi possível conectar à sala.');
         return;
     }

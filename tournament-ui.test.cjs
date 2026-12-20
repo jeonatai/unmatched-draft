@@ -18,7 +18,8 @@ function page(firebase = {}) {
     const document = { getElementById: id => ids[id] || null, createElement: tag => new Element(tag) };
     const window = { TournamentCore: C, TournamentSimulation: Sim, TournamentFirebase: { adminUser: async () => ({ uid: "admin" }), ...firebase }, confirm: () => true };
     const context = { window, document, PERSONAGENS: Array.from({ length: 100 }, (_, i) => ({ nome: "Herói " + i, img: "" })),
-        setInterval: () => 1, clearInterval() {}, location: { search: "", href: "http://localhost/" }, URL, URLSearchParams };
+        setInterval: () => 1, clearInterval() {}, setTimeout: () => 1, clearTimeout() {}, navigator: { onLine: true },
+        location: { search: "", href: "http://localhost/" }, URL, URLSearchParams };
     vm.runInNewContext(fs.readFileSync(__dirname + "/tournaments.js", "utf8"), context);
     const all = () => ids["t-content"].descendants();
     const find = (tag, text) => all().find(n => n.tag === tag && n.textContent === text);
@@ -87,7 +88,7 @@ test("definição de confronto avisa ao escolher um reencontro e atualiza a indi
     const p = page({ cleanCode: x => x, checkRules: async () => true, meta: async () => meta,
         members: async () => ({}), drawn: async () => ({}), playerIdentity: async () => null, bundle: async () => bundle });
     p.window.openTournamentByCode("abcdefgh"); await settle();
-    p.click("Painel do administrador"); await settle(); p.click("Definir próxima rodada");
+    p.click("Painel do administrador"); await settle(); p.click("Escolher confrontos");
     const row = p.all().find(n => n.className === "t-pair"), selects = row.children.filter(n => n.tag === "select");
     const note = p.all().find(n => n.className === "t-pair-history");
     selects[0].value = "p1"; selects[1].value = "p0"; selects[1].emit("change");

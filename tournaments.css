@@ -102,3 +102,42 @@ textarea.t-input { min-height: 100px; resize: vertical; }
 .t-podium-1 .t-podium-step { height: 100px; }
 .t-podium-2 .t-podium-step { height: 75px; }
 .t-podium-3 .t-podium-step { height: 55px; }
+
+/* Uma única área de rolagem para cada tela do torneio. */
+body:has(#tournament-dialog[open]) { overflow: hidden; }
+.t-dialog { width: min(900px, calc(100% - 24px)); height: min(850px, 92dvh); max-height: 92dvh; overflow: hidden; }
+.t-shell { height: 100%; min-height: 0; display: flex; flex-direction: column; padding: 0; }
+.t-header { flex: 0 0 auto; padding: 16px 20px; margin: 0; border-bottom: 1px solid #343c49; }
+.t-header h2 { font-size: clamp(21px, 4vw, 26px); }
+.t-notice, .t-connection { flex: 0 0 auto; margin: 8px 16px 0; }
+.t-connection { padding: 8px 12px; border-radius: 8px; color: #ffd27a; background: #382d20; font-size: 13px; }
+#t-content { min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior-y: contain; padding: 16px 20px 24px; -webkit-overflow-scrolling: touch; }
+#t-content > * + * { margin-top: 12px; }
+.t-hero-grid { max-height: none; overflow: visible; overscroll-behavior: auto; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); }
+.t-picker > summary, .t-advanced > summary, details.t-card > summary { cursor: pointer; color: #e6ebf3; font-weight: 700; }
+.t-picker[open] > *, .t-advanced[open] > *, details.t-card[open] > * { margin-top: 10px; }
+.t-advanced { border-top: 1px solid #3a4351; padding-top: 10px; }
+.t-open-list { display: grid; gap: 6px; }
+.t-open-list button { text-align: left; }
+.t-arena-info { display: grid; justify-items: center; gap: 6px; padding: 8px; border: 1px solid #343c49; border-radius: 10px; }
+.t-arena-info img { display: block; width: min(100%, 420px); height: auto; border-radius: 8px; }
+.t-dialog .t-card, .t-dialog .t-form, .t-dialog .t-stack { min-width: 0; }
+.t-dialog .t-card h3 { font-size: 17px; }
+.live-rooms-dialog { max-height: 92dvh; overflow: hidden; }
+.live-rooms-shell { max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; }
+.live-rooms-list, #live-tournaments-list { max-height: none; overflow: visible; }
+@media (max-width: 600px) {
+  .t-dialog, .live-rooms-dialog { position: fixed; inset: 0; width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; }
+  .t-shell { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .t-header { padding: 12px 14px; align-items: center; }
+  #t-content { padding: 12px 14px 20px; }
+  .t-input { font-size: 16px; min-height: 44px; }
+  .t-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+  .t-hero-grid { grid-template-columns: repeat(auto-fill, minmax(85px, 1fr)); }
+  .t-dialog button { min-height: 42px; font-size: 14px; }
+  .t-actions > button { flex: 1 1 auto; }
+  .t-pair { grid-template-columns: minmax(0, 1fr); }
+  .t-pair > * { grid-column: 1 !important; }
+  .t-pair > span { display: none; }
+  .live-rooms-shell { max-height: 100dvh; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+}
