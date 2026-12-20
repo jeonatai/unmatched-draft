@@ -206,8 +206,8 @@
     function managedStarts(meta) { return !!meta.roundExecution || meta.elimination === "swiss"; }
     function startable(meta, pairs, matches) {
         const rooms = Object.values(pairs || {}).filter(p => p.room && matches[p.room]);
-        const pending = rooms.filter(p => !matches[p.room].begun);
-        const running = rooms.some(p => matches[p.room].begun && !matchState(matches[p.room].spec, matches[p.room]).winner);
+        const pending = rooms.filter(p => !matches[p.room].begun && matchState(matches[p.room].spec, matches[p.room]).phase !== "finished");
+        const running = rooms.some(p => matches[p.room].begun && matchState(matches[p.room].spec, matches[p.room]).phase !== "finished");
         return execution(meta) === "sequential" && running ? [] : pending;
     }
     function create(input, ownerUid, allHeroes, now = Date.now()) {
@@ -262,16 +262,16 @@
             const byeOrder = ids.slice().sort((a, b) => (analysis.byes[a] || 0) - (analysis.byes[b] || 0) || (points[a] || 0) - (points[b] || 0));
             const byes = ids.length % 2 ? byeOrder.filter(id => !analysis.byes[id] || byeOrder.every(p => analysis.byes[p])) : [null];
             let attempts = 0;
-            function solve(left, pairs) {
+            function solve(left, pairs, allowRepeats = false) {
                 if (++attempts > 40000) return null;
                 if (!left.length) return pairs;
                 const [a, ...rest] = left;
                 const key = b => [a, b].sort().join("|"), repeatsAllowed = analysis.current >= maxSwiss(Object.keys(meta.players).length);
-                const candidates = rest.map((b, i) => ({ b, i })).filter(({ b }) => repeatsAllowed || !opponents[key(b)])
+                const candidates = rest.map((b, i) => ({ b, i })).filter(({ b }) => allowRepeats || repeatsAllowed || !opponents[key(b)])
                     .sort((x, y) => (analysis.meetings?.[key(x.b)] || 0) - (analysis.meetings?.[key(y.b)] || 0) ||
                         Math.abs((points[a] || 0) - (points[x.b] || 0)) - Math.abs((points[a] || 0) - (points[y.b] || 0)));
                 for (const { b, i } of candidates) {
-                    const found = solve(rest.filter((_, j) => i !== j), [...pairs, [a, b]]);
+                    const found = solve(rest.filter((_, j) => i !== j), [...pairs, [a, b]], allowRepeats);
                     if (found) return found;
                 }
                 return null;
@@ -279,6 +279,13 @@
             for (const bye of byes) {
                 const ordered = ids.filter(id => id !== bye).sort((a, b) => (points[b] || 0) - (points[a] || 0));
                 const pairs = solve(ordered, bye ? [[bye, null]] : []);
+                if (pairs) return pairs;
+            }
+            // Se uma rodada sem reencontros não for possível, continue com os menos repetidos.
+            attempts = 0;
+            for (const bye of byes) {
+                const ordered = ids.filter(id => id !== bye).sort((a, b) => (points[b] || 0) - (points[a] || 0));
+                const pairs = solve(ordered, bye ? [[bye, null]] : [], true);
                 if (pairs) return pairs;
             }
             return null;
@@ -315,6 +322,11 @@
         const score = { [a]: 0, [b]: 0 }, fights = [];
         for (let n = 1; n <= (mode === "bestof3" ? 3 : 1); n++) {
             const r = results[n];
+            if (r?.administrative) {
+                const winner = [a, b].includes(r.winner) ? r.winner : null;
+                if (winner || r.skipped) return { phase: "finished", winner, skipped: !!r.skipped,
+                    administrative: true, score, fights, fightNo: n };
+            }
             if (!r || ![a, b].includes(r.winner)) break;
             const durationMs = Number.isFinite(r.durationMs) ? r.durationMs : Math.max(0, Number(r.endedAt || 0) - Number(started[n] || r.endedAt || 0));
             fights.push({ number: n, winner: r.winner, heroes: sealed[n] || {}, durationMs, endedAt: r.endedAt });
@@ -363,6 +375,16 @@
         }
         return "Rodada " + n;
     }
+    function feedStage(meta, spec) {
+        if (spec.placement === "final") return "Final";
+        if (spec.placement === "third") return "3º lugar";
+        if (Number(meta.semifinalRound) === Number(spec.round)) {
+            const index = String(spec.liveId || "").match(/m(\d+)$/);
+            if (index && Number(index[1]) < 2) return "Semifinal " + (Number(index[1]) + 1);
+            return "Semifinal";
+        }
+        return "";
+    }
     function placementLabel(value) { return value === "final" ? "Final" : value === "third" ? "Disputa de 3º lugar" : ""; }
     function pairPlacement(podium, a, b) {
         if (!podium || !a || !b) return "";
@@ -396,8 +418,9 @@
         for (const m of values(live)) {
             if (!m || Number(m.round) > Number(meta.swissRounds) || !(m.a in points)) continue;
             if (m.state === "bye") points[m.a]++;
-            else if (m.state === "finished" && m.b in points && Number(m.scoreA) !== Number(m.scoreB)) {
-                points[Number(m.scoreA) > Number(m.scoreB) ? m.a : m.b]++;
+            else if (m.state === "finished" && m.b in points && !m.skipped &&
+                ([m.a, m.b].includes(m.winner) || Number(m.scoreA) !== Number(m.scoreB))) {
+                points[[m.a, m.b].includes(m.winner) ? m.winner : Number(m.scoreA) > Number(m.scoreB) ? m.a : m.b]++;
             }
         }
         return standings(meta, points);
@@ -441,6 +464,7 @@
                 }
                 const record = matches[pair.room] || {};
                 const st = matchState(record.spec || { a: pair.a, b: pair.b, mode: meta.mode, ban: meta.ban }, record);
+                if (st.skipped && swiss && current <= limit) continue;
                 if (!st.winner) { complete = false; continue; }
                 winners[current].push(st.winner);
                 const loser = st.winner === pair.a ? pair.b : pair.a;
@@ -523,8 +547,11 @@
             assert(pairs.filter(p => !p[1]).length === active.length % 2, "Use folga apenas quando houver número ímpar.");
         if (meta.elimination === "swiss") {
             assert(pairs.filter(p => !p[1]).length === active.length % 2, "O suíço permite uma folga apenas com número ímpar.");
+            const suggested = analysis && suggestPairs(meta, analysis, () => 0);
+            const needsRepeat = analysis?.current >= maxSwiss(Object.keys(meta.players).length) ||
+                !!suggested?.some(([a, b]) => b && analysis.opponents[[a, b].sort().join("|")]);
             if (analysis) for (const [a, b] of pairs) {
-                if (b) assert(!analysis.opponents[[a, b].sort().join("|")] || analysis.current >= maxSwiss(Object.keys(meta.players).length), "O confronto já ocorreu.");
+                if (b) assert(!analysis.opponents[[a, b].sort().join("|")] || needsRepeat, "O confronto já ocorreu.");
                 else if (analysis.byes[a]) assert(!active.some(p => !analysis.byes[p]), "Dê a folga a alguém que ainda não recebeu.");
             }
         }
@@ -534,5 +561,5 @@
         if (active.length === 2) assert(pairs.length === 1 && pairs[0][1], "A final precisa de dois jogadores.");
         return true;
     }
-    return { norm, values, entries, assert, randomInt, shuffle, code, maxSwiss, maxSwissRounds, heroCapacity, tournamentCapacity, semifinalFormats, playoffHeroModes, formatFor, isSemifinal, roundPool, poolNumber, preparePool, heroHistory, seedSemifinal, finalPlacements, createSemifinalDraft, draftTurn, draftOptions, pickSemifinal, finishSemifinalDraft, execution, managedStarts, startable, create, deal, suggestPairs, arenaPlan, matchState, choices, hasPlayoffs, roundLabel, placementLabel, pairPlacement, semifinalPodium, standings, publicStandings, previousMeetings, analyze, validatePairs };
+    return { norm, values, entries, assert, randomInt, shuffle, code, maxSwiss, maxSwissRounds, heroCapacity, tournamentCapacity, semifinalFormats, playoffHeroModes, formatFor, isSemifinal, roundPool, poolNumber, preparePool, heroHistory, seedSemifinal, finalPlacements, createSemifinalDraft, draftTurn, draftOptions, pickSemifinal, finishSemifinalDraft, execution, managedStarts, startable, create, deal, suggestPairs, arenaPlan, matchState, choices, hasPlayoffs, roundLabel, feedStage, placementLabel, pairPlacement, semifinalPodium, standings, publicStandings, previousMeetings, analyze, validatePairs };
 });

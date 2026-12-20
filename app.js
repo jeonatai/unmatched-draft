@@ -6535,9 +6535,14 @@ function renderFeed(posts) {
             url.searchParams.set('tournament', post.tournament.code);
             tournamentLink.href = url.toString();
             tournamentLink.className = 'feed-tournament-link';
-            tournamentLink.textContent = '🏆 ' + (post.tournament.title || post.tournament.code) +
-                ' · Rodada ' + post.tournament.round + ' · Combate ' + post.tournament.fight;
+            tournamentLink.textContent = '🏆 ' + (post.tournament.title || post.tournament.code) + ' · ' +
+                (post.tournament.stage || ('Rodada ' + post.tournament.round + ' · Combate ' + post.tournament.fight));
             div.appendChild(tournamentLink);
+        } else if (typeof post.tournamentLabel === 'string' && post.tournamentLabel.trim()) {
+            const label = document.createElement('span');
+            label.className = 'feed-tournament-link';
+            label.textContent = '🏆 ' + post.tournamentLabel;
+            div.appendChild(label);
         }
 
         if (participants[0] && participants[0].note) {

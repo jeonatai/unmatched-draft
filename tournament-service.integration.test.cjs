@@ -234,3 +234,23 @@ for (const mode of ["single", "bestof3"]) test("sala de torneio, acesso do apare
     assert.equal(v.state.phase, "choose");
     assert(!v.action.heroes.includes(v.record.draft.bans.p0));
 });
+
+test("admin ajusta rodadas, decide e pula pendências sem criar partidas no feed", async () => {
+    await F.adminLogin("admin@example.org", "Senha-segura-123");
+    const code = await F.create({ title: "Suíço administrativo", date: Date.now(), names: ["Ana", "Bia", "Caio", "Dani"],
+        mode: "single", poolSize: 2, ban: false, elimination: "swiss", swissRounds: 2,
+        heroMode: "round", roundExecution: "parallel" }, Array.from({ length: 24 }, (_, i) => "Herói " + i));
+    await F.autoPair(code); await F.setSwissRounds(code, 1);
+    for (const pid of ["p0","p1","p2","p3"]) { await F.deviceLogin(code, pid); await F.draw(code, pid, "1"); }
+    await F.start(code);
+    const b = await F.bundle(code), [a, c] = Object.values(b.schedule[1]);
+    await F.resolveMatches(code, [{ room: a.room, winner: a.a }, { room: c.room, winner: null }]);
+    const after = await F.bundle(code), analysis = TournamentCore.analyze(after.meta, after.schedule, after.matches);
+    assert(analysis.complete); assert.equal(analysis.nextStage, "semifinal");
+    assert.equal(analysis.points[a.a], 1); assert.equal(analysis.points[c.a], 0);
+    const live = await F.liveMatches(code);
+    assert.equal(live[a.liveId].winner, a.a); assert.equal(live[c.liveId].skipped, true);
+    assert.equal((await apps[0].database().ref("posts/tv2_" + code + "_" + a.room + "_1").get()).val(), null);
+    await F.autoPair(code);
+    assert.equal((await F.bundle(code)).meta.semifinalRound, 2);
+});

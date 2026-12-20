@@ -15,6 +15,8 @@
     }
     function suggested(meta, analysis) {
         if (analysis?.nextStage === "final" && analysis.podium) return [analysis.podium.finalists.slice(), analysis.podium.thirdPlacePlayers.slice()];
+        if (meta.elimination === "swiss" && analysis?.nextStage === "swiss")
+            return C.suggestPairs(meta, analysis, () => 0);
         let ids = analysis ? analysis.active.slice() : Object.keys(meta.players);
         if (analysis?.nextStage === "semifinal") ids = analysis.ranking.filter(r => analysis.candidates.includes(r.id)).slice(0, 4).map(r => r.id);
         else if (meta.elimination === "swiss" && analysis) ids.sort((a, b) => analysis.points[b] - analysis.points[a]);

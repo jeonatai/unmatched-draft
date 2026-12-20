@@ -141,9 +141,13 @@
     function isOpenRoom(room) {
         return !!room && typeof room.phase === 'string' && room.phase !== 'post-game';
     }
+    function countOpenRooms(rooms, tournaments) {
+        return valuesOf(rooms).filter(isOpenRoom).length +
+            valuesOf(tournaments).filter(t => t && ['setup', 'running'].includes(t.status)).length;
+    }
 
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = { liveElapsedMs, formatLiveDuration, livePlayerPresence, formatLiveCreatedAt, liveRoomDetails, isOpenRoom };
+        module.exports = { liveElapsedMs, formatLiveDuration, livePlayerPresence, formatLiveCreatedAt, liveRoomDetails, isOpenRoom, countOpenRooms };
     }
     if (typeof document === 'undefined') return;
 
@@ -230,6 +234,23 @@
     const dialog = document.getElementById('live-rooms-dialog');
     const opener = document.getElementById('btn-live-rooms');
     if (!dialog || !opener) return;
+    const badge = document.getElementById('live-rooms-badge');
+    if (badge) {
+        let openRooms = null, openTournaments = null, roomsFailed = false, tournamentsFailed = false;
+        const updateBadge = () => {
+            if (roomsFailed || tournamentsFailed) {
+                badge.textContent = '—'; opener.setAttribute('aria-label', 'Ao vivo, contagem indisponível'); return;
+            }
+            if (openRooms === null || openTournaments === null) return;
+            const n = countOpenRooms(openRooms, openTournaments);
+            badge.textContent = String(n);
+            opener.setAttribute('aria-label', 'Ao vivo, ' + n + (n === 1 ? ' sala aberta' : ' salas abertas'));
+        };
+        db.ref('rooms').on('value', s => { openRooms = s.val() || {}; roomsFailed = false; updateBadge(); },
+            () => { roomsFailed = true; updateBadge(); });
+        db.ref('tournamentIndexV2').on('value', s => { openTournaments = s.val() || {}; tournamentsFailed = false; updateBadge(); },
+            () => { tournamentsFailed = true; updateBadge(); });
+    }
     const list = document.getElementById('live-rooms-list');
     const count = document.getElementById('live-rooms-count');
     const connectionLabel = document.getElementById('live-rooms-connection');

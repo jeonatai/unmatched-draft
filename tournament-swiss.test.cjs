@@ -40,6 +40,69 @@ function publicLive(s) {
     }
     return live;
 }
+
+test("seis jogadores completam seis rodadas e avançam para as semifinais", () => {
+    const s = S.create(input({ names: ["A", "B", "C", "D", "E", "F"], swissRounds: 6 }), heroes);
+    for (let round = 1; round <= 6; round++) {
+        const a = S.analyze(s), pairs = S.suggested(s.meta, a.current ? a : null);
+        assert(pairs);
+        S.prepare(s, pairs, random); S.revealAll(s); S.beginRound(s, 100); S.autoDraft(s, random);
+        for (const p of S.currentPairs(s)) S.report(s, p.room, p.a, 200);
+    }
+    const a = S.analyze(s);
+    assert.equal(a.current, 6); assert.equal(a.nextStage, "semifinal");
+    assert.equal(Object.values(a.points).reduce((x, y) => x + y, 0), 18);
+    S.prepare(s, S.suggested(s.meta, a), random);
+    assert.equal(S.analyze(s).current, 7); assert.equal(S.analyze(s).complete, false);
+});
+
+test("reencontro necessário antes da quinta rodada não bloqueia o suíço", () => {
+    const meta = C.create(input({ names: ["A","B","C","D","E","F"] }), "admin", heroes);
+    const schedule = {}, matches = {};
+    for (let r = 1; r <= 3; r++) {
+        schedule[r] = {};
+        for (let i = 0; i < 3; i++) {
+            const a = "p" + i, b = "p" + (3 + (i + r - 1) % 3), room = "r" + r + "m" + i;
+            schedule[r]["m" + i] = { a, b, room };
+            matches[room] = { spec: { a, b, mode: "single" }, results: { 1: { winner: a, endedAt: 2 } } };
+        }
+    }
+    const a = C.analyze(meta, schedule, matches), pairs = C.suggestPairs(meta, a, random);
+    assert(pairs); assert(C.validatePairs(meta, a, pairs));
+    assert(pairs.some(([x,y]) => a.opponents[[x,y].sort().join("|")]));
+});
+
+test("decisões administrativas pontuam sem inventar combates e permitem pular", () => {
+    const meta = C.create(input({ names: ["A","B","C","D"], swissRounds: 1 }), "admin", heroes);
+    const schedule = { 1: { m0: { a: "p0", b: "p1", room: "x" }, m1: { a: "p2", b: "p3", room: "y" } } };
+    const matches = {
+        x: { spec: { a: "p0", b: "p1", mode: "bestof3" }, results: {
+            1: { winner: "p0", endedAt: 2 }, 2: { administrative: true, winner: "p1", endedAt: 3 } } },
+        y: { spec: { a: "p2", b: "p3", mode: "single" }, results: { 1: { administrative: true, skipped: true, endedAt: 3 } } }
+    };
+    const a = C.analyze(meta, schedule, matches);
+    assert(a.complete); assert.equal(a.points.p1, 1); assert.equal(a.points.p0, 0);
+    assert.equal(a.points.p2, 0); assert.equal(C.matchState(matches.x.spec, matches.x).fights.length, 1);
+    assert.deepEqual(C.startable({ roundExecution: "parallel" }, schedule[1], matches), []);
+    const live = { x: { a: "p0", b: "p1", round: 1, state: "finished", scoreA: 1, scoreB: 0, winner: "p1" },
+        y: { a: "p2", b: "p3", round: 1, state: "finished", scoreA: 0, scoreB: 0, skipped: true } };
+    assert.deepEqual(C.publicStandings(meta, live), a.ranking);
+});
+
+test("rótulos de semifinais, final e terceiro lugar", () => {
+    const meta = { semifinalRound: 7 };
+    assert.equal(C.feedStage(meta, { round: 7, liveId: "r7m0" }), "Semifinal 1");
+    assert.equal(C.feedStage(meta, { round: 7, liveId: "r7m1" }), "Semifinal 2");
+    assert.equal(C.feedStage(meta, { round: 8, placement: "final" }), "Final");
+    assert.equal(C.feedStage(meta, { round: 8, placement: "third" }), "3º lugar");
+    assert.equal(C.feedStage(meta, { round: 3 }), "");
+});
+
+test("contador inclui salas e torneios abertos", () => {
+    const { countOpenRooms } = require("./live-rooms.js");
+    assert.equal(countOpenRooms({ a: { phase: "playing" }, b: { phase: "post-game" }, c: { phase: "waiting" } },
+        { x: { status: "running" }, y: { status: "cancelled" }, z: { status: "setup" } }), 4);
+});
 test("empate na quarta vaga é escolhido pelo administrador", () => {
     const m = C.create(input({ names: ["A","B","C","D","E","F"] , swissRounds: 1 }), "admin", heroes);
     const points = { p0: 3, p1: 2, p2: 1, p3: 1, p4: 1, p5: 0 };

@@ -485,10 +485,15 @@
     async function adminPanel(supplied) {
         let b = supplied || await F.bundle(state.code);
         if (F.prepareArena && Object.values(b.matches || {}).some(m => m.spec?.round === b.meta.round &&
-            !C.matchState(m.spec, m).winner && (!m.spec.entryCode || !m.spec.map || !m.spec.first))) {
+            C.matchState(m.spec, m).phase !== "finished" && (!m.spec.entryCode || !m.spec.map || !m.spec.first))) {
             await F.prepareArena(b.code); b = await F.bundle(b.code);
         }
         const a = C.analyze(b.meta, b.schedule, b.matches || {}), scroll = content.scrollTop || 0;
+        if (b.meta.status === "running" && b.meta.elimination === "swiss" && a.complete &&
+            a.nextStage === "semifinal" && a.current >= Number(b.meta.swissRounds) && !b.meta.semifinalRound) {
+            try { await F.autoPair(b.code); return adminPanel(); }
+            catch (e) { message(friendly(e)); }
+        }
         if (b.semifinalDraft?.public?.status === "picking" && !C.draftTurn(b.semifinalDraft)) {
             await F.completeSemifinalDraft(b.code); return adminPanel();
         }
@@ -524,6 +529,13 @@
         const advanced = el("details", "t-advanced"), settings = el("div", "t-stack");
         advanced.append(el("summary", "", "Ajustes avançados"), settings);
         if (["setup", "running"].includes(b.meta.status)) {
+            if (b.meta.elimination === "swiss" && !b.meta.semifinalRound) {
+                const rounds = input("number", String(b.meta.swissRounds));
+                rounds.min = String(Math.max(1, b.meta.round)); rounds.max = String(C.maxSwissRounds);
+                settings.append(field("Quantidade de rodadas suíças", rounds), actions(button("Salvar rodadas", () => run(async () => {
+                    await F.setSwissRounds(b.code, Number(rounds.value)); await adminPanel();
+                }))));
+            }
             const rhythm = select([["parallel", "Simultâneos"], ["sequential", "Um confronto por vez"]], C.execution(b.meta));
             settings.append(field("Início dos confrontos", rhythm), actions(button("Salvar ritmo", () => run(async () => {
                 await F.setExecution(b.code, rhythm.value); await adminPanel();
@@ -568,6 +580,15 @@
         if (b.meta.elimination === "swiss") settings.append(actions(button("Sincronizar painel ao vivo", () => run(async () => {
             await F.syncLive(b.code); message("Painel ao vivo sincronizado.");
         }))));
+        if (b.meta.status === "running" && !a.complete && b.meta.elimination === "swiss" &&
+            a.current <= Number(b.meta.swissRounds)) {
+            const pending = Object.values(b.schedule?.[a.current] || {}).filter(p => p.room &&
+                C.matchState(b.matches[p.room].spec, b.matches[p.room]).phase !== "finished");
+            if (pending.length) controls.append(actions(button("Pular pendentes da rodada", () => run(async () => {
+                if (!window.confirm("Pular os confrontos pendentes sem atribuir pontos?")) return;
+                await F.resolveMatches(b.code, pending.map(p => ({ room: p.room, winner: null }))); await adminPanel();
+            }))));
+        }
         if (b.meta.status === "running" && a.finished)
             controls.append(actions(button("Finalizar torneio", () => run(async () => { await F.finish(b.code); await adminPanel(); }), "")));
         if (a.finished && !a.placements) controls.append(help("Classificação final: " + nameList(b.meta, a.champions)));
@@ -606,6 +627,12 @@
                     if (navigator.clipboard) navigator.clipboard.writeText(value).then(() => message("Código copiado.")).catch(() => window.prompt("Código da sala", value));
                     else window.prompt("Código da sala", value);
                 }), button("Editar código", () => roomCodeForm(b, p.room))));
+                if (current && b.meta.status === "running" && !st.winner && !st.skipped)
+                    options.append(actions(button("Definir vencedor pelo admin", () => resolveForm(b, p.room))));
+                if (current && b.meta.status === "running" && st.administrative)
+                    options.append(actions(button("Alterar decisão do admin", () => resolveForm(b, p.room))));
+                if (st.administrative) options.append(help(st.skipped ? "Confronto pulado pelo administrador." :
+                    "Vencedor definido pelo administrador: " + name(b.meta, st.winner)));
                 st.fights.forEach(f => options.append(help("Combate " + f.number + " · " + name(b.meta, f.winner) + " · " + duration(f.durationMs)),
                     actions(button("Corrigir resultado", () => resultForm(b, p.room, f)))));
                 row.append(options);
@@ -689,6 +716,19 @@
             actions(submit, button("Voltar", () => run(adminPanel))));
         form.addEventListener("submit", e => { e.preventDefault(); run(async () => {
             await F.rename(b.code, pid, n.value); await adminPanel();
+        }); }); content.append(form);
+    }
+    function resolveForm(b, room) {
+        const spec = b.matches[room].spec;
+        screen("resolve", "Definir vencedor");
+        const form = el("form", "t-form"), winner = select([spec.a, spec.b].map(p => [p, name(b.meta, p)]), spec.a);
+        const submit = el("button", "", "Salvar decisão"); submit.type = "submit";
+        form.append(field("Vencedor do confronto", winner),
+            help("A decisão vale para a classificação. Combates ainda não jogados não geram estatísticas no feed."),
+            actions(submit, button("Voltar", () => run(adminPanel))));
+        form.addEventListener("submit", e => { e.preventDefault(); run(async () => {
+            if (!window.confirm("Confirmar o vencedor escolhido pelo administrador?")) return;
+            await F.resolveMatches(b.code, [{ room, winner: winner.value }]); await adminPanel();
         }); }); content.append(form);
     }
     function resultForm(b, room, f) {

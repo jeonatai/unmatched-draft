@@ -11,8 +11,11 @@ const CHANGELOG = {
     versions: [
         {
             version: 'V0.9.9.4',
-            rev: 7, // reúne as novidades dos torneios
+            rev: 8, // reúne as novidades dos torneios
             items: [
+                { icon: '🏆', text: 'O suíço prepara as semifinais após a última rodada. O admin pode ajustar a quantidade de rodadas, definir vencedores ou pular pendências.' },
+                { icon: '📌', text: 'O feed identifica semifinais, final e 3º lugar. O botão Ao Vivo mostra quantas salas estão abertas.' },
+                { icon: '🔄', text: 'O suíço continua quando não há mais uma rodada completa sem reencontros.' },
                 { icon: '📱', text: 'Torneios com tela móvel de rolagem única, painel simplificado e acesso lembrado no aparelho.' },
                 { icon: '⚔️', text: 'Confrontos sugeridos automaticamente, com códigos editáveis, mapa e primeiro jogador sorteados. O código da sala abre o confronto pela página inicial.' },
                 { icon: '🔄', text: 'Atualizações em tempo real e reconexão automática. O suíço aceita mais rodadas e classifica os quatro melhores para as semifinais.' },

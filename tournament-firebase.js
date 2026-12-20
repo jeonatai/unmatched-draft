@@ -233,7 +233,8 @@
         const durationMs = Number.isFinite(r.durationMs) ? r.durationMs : Math.max(0, r.endedAt - record.started[n]);
         const names = meta.players;
         return { mode: "single", timestamp: r.endedAt, durationMs,
-            tournament: { code: code.toUpperCase(), key: code, room, title: meta.title, round: spec.round, fight: String(n) },
+            tournament: { code: code.toUpperCase(), key: code, room, title: meta.title, round: spec.round, fight: String(n),
+                ...(Core.feedStage(meta, spec) ? { stage: Core.feedStage(meta, spec) } : {}) },
             participants: [spec.a, spec.b].map((p, i) => ({ name: names[p].name, hero: heroes[p], colorClass: "player-" + (i + 1), won: r.winner === p })),
             combats: [{ round: 1, p1Hero: heroes[spec.a], p2Hero: heroes[spec.b], winnerName: names[r.winner].name,
                 durationMs, ...(spec.map ? { mapName: spec.map.nome } : {}) }] };
@@ -360,6 +361,7 @@
             const st = Core.matchState(m.spec, m), picks = st.phase === "playing" ? (m.sealed?.[st.fightNo] || {}) : {};
             live[id] = { a: p.a, b: p.b, round: Number(round), state: st.phase, fightNo: st.fightNo,
                 ...(p.placement ? { placement: p.placement } : {}),
+                ...(st.administrative ? { ...(st.winner ? { winner: st.winner } : {}), ...(st.skipped ? { skipped: true } : {}) } : {}),
                 ...(m.spec.map ? { map: m.spec.map, first: m.spec.first } : {}),
                 scoreA: st.score[p.a], scoreB: st.score[p.b], history: publicHistory(m.spec, st),
                 startedAt: st.phase === "playing" ? st.startedAt : null, heroA: picks[p.a] || null, heroB: picks[p.b] || null };
@@ -422,12 +424,12 @@
     }
     async function prepareArena(raw) {
         const b = await bundle(raw), matches = { ...b.matches }, changes = {};
-        const needsArena = m => m.spec?.round === b.meta.round && !Core.matchState(m.spec, m).winner &&
+        const needsArena = m => m.spec?.round === b.meta.round && Core.matchState(m.spec, m).phase !== "finished" &&
             (!m.spec.entryCode || !m.spec.map || !m.spec.first);
         if (!Object.values(matches).some(needsArena)) return;
         const rounds = [b.meta.round];
         for (const round of rounds) {
-            const items = Object.entries(matches).filter(([, m]) => m.spec?.round === round && !Core.matchState(m.spec, m).winner);
+        const items = Object.entries(matches).filter(([, m]) => m.spec?.round === round && Core.matchState(m.spec, m).phase !== "finished");
             const pairs = items.map(([, m]) => [m.spec.a, m.spec.b]);
             const arena = await planArena({ ...b, matches }, pairs, [], items.map(([, m]) => m.spec));
             items.forEach(([id, m], i) => {
@@ -516,11 +518,41 @@
         Core.assert(Object.keys(changes).length, "Os confrontos já foram iniciados.");
         await update("admin", changes);
     }
+    async function setSwissRounds(raw, value) {
+        const b = await bundle(raw), n = Number(value);
+        Core.assert(b.meta.elimination === "swiss" && ["setup", "running"].includes(b.meta.status) &&
+            !b.meta.semifinalRound && Number.isInteger(n) && n >= Math.max(1, b.meta.round) && n <= Core.maxSwissRounds,
+            "Informe uma quantidade de rodadas válida antes das semifinais.");
+        await update("admin", bumpMeta(b, { swissRounds: n }).changes);
+    }
+    async function resolveMatches(raw, resolutions) {
+        const b = await bundle(raw), round = Number(b.meta.round), changes = {}, matches = { ...b.matches };
+        Core.assert(b.meta.status === "running" && Array.isArray(resolutions) && resolutions.length, "Nenhum confronto pendente.");
+        const pairs = b.schedule?.[round] || {}, targets = [];
+        for (const item of resolutions) {
+            const pair = Object.entries(pairs).find(([, p]) => p.room === item.room);
+            Core.assert(pair && !targets.some(t => t.room === item.room), "Confronto inválido.");
+            const [key, p] = pair, record = matches[item.room], st = Core.matchState(record.spec, record);
+            Core.assert(st.phase !== "finished" || st.administrative, "O confronto já terminou.");
+            const skip = item.winner == null;
+            Core.assert(skip ? b.meta.elimination === "swiss" && round <= Number(b.meta.swissRounds) :
+                [p.a, p.b].includes(item.winner), "Escolha um vencedor para este confronto.");
+            const result = { administrative: true, endedAt: Date.now(), ...(skip ? { skipped: true } : { winner: item.winner }) };
+            matches[item.room] = { ...record, results: { ...(record.results || {}), [st.fightNo]: result } };
+            changes[path(b.code) + "/matches/" + item.room + "/results/" + st.fightNo] = result;
+            targets.push({ key, p, room: item.room });
+        }
+        for (const { key, p } of targets) {
+            const id = p.liveId || "r" + round + key;
+            changes["tournamentLiveV2/" + b.code + "/" + id] = liveSnapshot(b.meta, { [round]: { [key]: p } }, matches)[id];
+        }
+        await update("admin", changes);
+    }
     async function setExecution(raw, value) {
         const b = await bundle(raw);
         Core.assert(["parallel", "sequential"].includes(value), "Ritmo inválido.");
         const pairs = Object.values(b.schedule?.[b.meta.round] || {}).filter(p => p.room);
-        Core.assert(!pairs.some(p => b.matches[p.room]?.begun && !Core.matchState(b.matches[p.room].spec, b.matches[p.room]).winner),
+        Core.assert(!pairs.some(p => b.matches[p.room]?.begun && Core.matchState(b.matches[p.room].spec, b.matches[p.room]).phase !== "finished"),
             "Conclua os confrontos iniciados antes de mudar o ritmo.");
         await update("admin", bumpMeta(b, { roundExecution: value }).changes);
     }
@@ -834,7 +866,7 @@
     }
     root.TournamentFirebase = { configureMaps, cleanCode, checkRules, adminLogin, adminUser, playerLogin, playerIdentity,
         deviceLogin, resumePlayer, forgetActive, rememberPlayer, findRoomCode, watch, watchLive, create, read, autoPair, prepareArena, setRoomCode,
-        bundle, summary, pair, start, startRound, setExecution, setSemifinalFormat, setPlayoffHeroMode, semifinalView, chooseSemifinal, completeSemifinalDraft, downloadHistory, finish, status, destroy, resetPassword, rename, republish, correctPairs, correctResult,
+        bundle, summary, pair, start, startRound, setExecution, setSwissRounds, resolveMatches, setSemifinalFormat, setPlayoffHeroMode, semifinalView, chooseSemifinal, completeSemifinalDraft, downloadHistory, finish, status, destroy, resetPassword, rename, republish, correctPairs, correctResult,
         syncLive: async raw => { const b = await bundle(raw); await update("admin", { ["tournamentLiveV2/" + b.code]: liveSnapshot(b.meta, b.schedule, b.matches || {}) }); },
         openPlayer, playerAction, draw,
         adminLogout: () => auth("admin").signOut(), playerLogout: () => auth("player").signOut(),
