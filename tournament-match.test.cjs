@@ -58,15 +58,20 @@ function matchPage(initial) {
         append(...nodes) { for (const node of nodes) this.children.push(...(node.tag === "fragment" ? node.children : [node])); }
         replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
         addEventListener(event, cb) { (this.events[event] ||= []).push(cb); }
-        setAttribute() {} removeAttribute() {} focus() {}
-        classList = { toggle() {} };
-        fire(event) { for (const cb of this.events[event] || []) cb({ preventDefault() {} }); }
+        attributes = {};
+        setAttribute(name, value) { this.attributes[name] = value; } removeAttribute(name) { delete this.attributes[name]; } focus() {}
+        classList = { toggle: (name, active) => {
+            const classes = new Set(this.className.split(" ").filter(Boolean));
+            if (active) classes.add(name); else classes.delete(name);
+            this.className = [...classes].join(" ");
+        } };
+        fire(event) { if (this.disabled) return; for (const cb of this.events[event] || []) cb({ preventDefault() {} }); }
         all() { return [this, ...this.children.flatMap(n => n.all())]; }
     }
     class Option extends Node { constructor(text, value) { super("option"); this.textContent = text; this.value = value; } }
     const ids = Object.fromEntries(["tm-content", "tm-notice", "tm-connection", "tm-title", "tm-subtitle", "tm-back"].map(id => [id, new Node(id)]));
     const document = { getElementById: id => ids[id], createElement: tag => new Node(tag), createDocumentFragment: () => new Node("fragment") };
-    const actions = [], events = {};
+    const actions = [], events = {}, confirmations = [];
     let current = initial;
     const F = {
         checkRules: async () => {}, meta: async () => initial.meta, members: async () => ({}), resumePlayer: async () => ({ pid: "p1" }),
@@ -74,12 +79,12 @@ function matchPage(initial) {
         watch: () => () => {}, playerAction: async (code, pid, kind, value) => { actions.push([code, pid, kind, value]); return current; }
     };
     const window = { TournamentFirebase: F, TournamentCore: { managedStarts: () => false }, TournamentMatchUtils: U,
-        confirm: () => true, addEventListener: (event, cb) => { events[event] = cb; } };
+        confirm: message => { confirmations.push(message); return true; }, addEventListener: (event, cb) => { events[event] = cb; } };
     const db = { ref: () => ({ once: async () => ({ val: () => 0 }) }) };
     vm.runInNewContext(script, { window, document, db, PERSONAGENS: [{ nome: "Alice", img: "alice.webp" }, { nome: "Bia", img: "bia.webp" }],
         location: { search: "?t=abcd2345&room=ABC123", href: "https://example.github.io/site/tournament-match.html?t=abcd2345&room=ABC123" },
         navigator: { onLine: true }, URL, URLSearchParams, Option, setInterval() {}, setTimeout() {}, clearTimeout() {}, btoa, unescape, encodeURIComponent });
-    return { ids, actions, events, all: () => ids["tm-content"].all(), set: v => { current = v; } };
+    return { ids, actions, events, confirmations, all: () => ids["tm-content"].all(), set: v => { current = v; } };
 }
 const meta = { title: "Copa", players: { p1: { name: "Ana" }, p2: { name: "Bia" } } };
 function view(phase, action = null) {
@@ -98,13 +103,36 @@ test("página mostra mapa, heróis e registra o vencedor no confronto correto", 
     assert.equal(p.actions[0][0], "abcd2345"); assert.equal(p.actions[0][1], "p1");
     assert.equal(p.actions[0][2], "report"); assert.equal(p.actions[0][3], "p1");
 });
-test("página envia escolhas ao Firebase e mantém o confronto fora de um modal", async () => {
+test("seleção destaca um card e só envia ao confirmar abaixo dos personagens", async () => {
     const p = matchPage(view("choose", { kind: "choose", heroes: ["Alice", "Bia"] }));
     await settle(); await settle();
-    const pick = p.all().find(n => n.tag === "button" && n.className === "card" &&
-        n.children.some(c => c.textContent === "Alice"));
-    assert(pick); pick.fire("click"); await settle(); await settle();
-    assert.equal(p.actions[0][2], "choose"); assert.equal(p.actions[0][3], "Alice");
+    const cards = p.all().filter(n => n.tag === "button" && n.className === "card");
+    const confirm = p.all().find(n => n.className === "tm-choice-confirm");
+    assert.equal(cards.length, 2); assert.equal(confirm.disabled, true);
+    assert.equal(cards[0].attributes["aria-pressed"], "false");
+    cards[0].fire("click");
+    assert.match(cards[0].className, /selected/); assert.equal(cards[0].attributes["aria-pressed"], "true");
+    assert.equal(confirm.disabled, false); assert.equal(p.actions.length, 0);
+    cards[1].fire("click");
+    assert.doesNotMatch(cards[0].className, /selected/); assert.match(cards[1].className, /selected/);
+    confirm.fire("click"); await settle(); await settle();
+    assert.equal(p.actions[0][2], "choose"); assert.equal(p.actions[0][3], "Bia");
+    assert.equal(p.confirmations.length, 0);
+});
+test("escolha do segundo finalista e escolha final exigem confirmação", async () => {
+    const v = view("choose", { kind: "choose", heroes: ["Alice", "Bia"] });
+    v.record.spec.ban = true; v.record.draft = { saves: { p1: "Alice" } };
+    const p = matchPage(v); await settle(); await settle();
+    const card = p.all().find(n => n.tag === "button" && n.className === "card");
+    card.fire("click");
+    p.all().find(n => n.className === "tm-choice-confirm").fire("click");
+    assert.equal(p.actions.length, 0);
+    const finalCards = p.all().filter(n => n.tag === "button" && n.className === "card");
+    assert.equal(finalCards.length, 2);
+    const confirm = p.all().find(n => n.className === "tm-choice-confirm");
+    assert.equal(confirm.disabled, true);
+    finalCards[0].fire("click"); confirm.fire("click"); await settle(); await settle();
+    assert.equal(p.actions[0][3], "Alice"); assert.equal(p.confirmations.length, 0);
 });
 test("página não exibe um confronto atribuído a outro código", async () => {
     const wrong = view("playing"); wrong.record.spec.entryCode = "outro1";

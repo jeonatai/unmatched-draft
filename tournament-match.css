@@ -24,7 +24,7 @@ body.tournament-match-page {
 .tm-hud { display: flex; justify-content: center; align-items: center; gap: 9px; flex-wrap: wrap; margin: 8px 0 18px; }
 .tm-clock { background: #24242d; border: 1px solid #383844; border-radius: 999px; color: #ffd166; padding: 7px 13px; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .tm-status { color: #a4b0be; font-size: 12px; }
-.tm-hud button, .tm-choice-confirm { width: auto; margin: 0; min-height: 42px; padding: 8px 15px; }
+.tm-hud button { width: auto; margin: 0; min-height: 42px; padding: 8px 15px; }
 .tm-title { font-size: 16px; margin: 12px 0 0; }
 .tournament-match-shell .matchup-versus { margin: 18px 0 10px; gap: 7px; align-items: stretch; }
 .tournament-match-shell .matchup-versus .vs { align-self: center; }
@@ -46,6 +46,26 @@ body.tournament-match-page {
 .tm-choices .cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .tm-choices .card { min-width: 0; width: 100%; margin: 0; min-height: 0; padding: 8px; text-transform: none; letter-spacing: normal; box-shadow: none; }
 .tm-choices .card-image { height: clamp(100px, 28vw, 170px); }
+.tm-choices .card.selected {
+    border-color: #ff4757;
+    background: #40232b;
+    color: #fff;
+    box-shadow: 0 0 0 1px #ff4757, 0 0 16px rgba(255, 71, 87, .25);
+    transform: none;
+}
+.tm-choices .card:focus-visible, .tm-choice-confirm:focus-visible { outline: 2px solid #ff8290; outline-offset: 3px; }
+.tm-choices .tm-choice-confirm {
+    display: block;
+    width: 100%;
+    min-height: 46px;
+    margin: 4px 0 0;
+    padding: 9px 15px;
+    background: linear-gradient(135deg, #ff4757, #ff6b81);
+    color: #fff;
+    text-transform: none;
+    letter-spacing: 0;
+}
+.tm-choices .tm-choice-confirm:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 .tm-login { display: grid; gap: 10px; text-align: left; }
 .tm-login label { display: grid; gap: 5px; font-size: 13px; color: #ced6e0; }
 .tm-login input, .tm-login select { width: 100%; }

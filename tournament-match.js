@@ -6,7 +6,7 @@
     const content = $("tm-content"), notice = $("tm-notice"), connection = $("tm-connection");
     const params = new URLSearchParams(location.search);
     let code, room, pid = "", view = null, stop = null, refreshTimer, busy = false, pending = false;
-    let signature = "", selectionKey = "", shortlist = "", clock = null, clockStart = 0;
+    let signature = "", selectionKey = "", shortlist = "", selectedHero = "", clock = null, clockStart = 0;
     const names = (meta, id) => meta?.players?.[id]?.name || "Jogador";
     function el(tag, cls = "", text = "") {
         const node = document.createElement(tag);
@@ -76,10 +76,10 @@
             return false;
         }
         pid = player; view = next; F.rememberPlayer(code, player);
-        signature = ""; render(next); watch(); return true;
+        signature = ""; selectionKey = shortlist = selectedHero = ""; render(next); watch(); return true;
     }
     async function loginScreen(meta) {
-        pid = ""; view = null; if (stop) { stop(); stop = null; }
+        pid = ""; view = null; selectionKey = shortlist = selectedHero = ""; if (stop) { stop(); stop = null; }
         title(meta, "Entrar no confronto"); status(navigator.onLine !== false);
         const members = await F.members(code);
         const form = el("form", "tm-login"), label = el("label", "", "Seu nome"), select = el("select");
@@ -183,7 +183,7 @@
         return box;
     }
     function action(kind, value) {
-        run(async () => {
+        return run(async () => {
             const next = await F.playerAction(code, pid, kind, value);
             if (!U.matchesRoom(next, room)) throw Error("O confronto foi alterado pelo administrador.");
             view = next; render(next); if (next.warning) inform(next.warning);
@@ -193,8 +193,9 @@
         signature = JSON.stringify(v);
         const { meta, record, state: st } = v, spec = record.spec;
         title(meta, names(meta, spec.a) + " × " + names(meta, spec.b));
-        const phaseKey = st.phase + ":" + st.fightNo + ":" + (v.action?.kind || "");
-        if (phaseKey !== selectionKey) { selectionKey = phaseKey; shortlist = ""; }
+        const phaseKey = [pid, v.room, st.phase, st.fightNo, v.action?.kind || ""].join(":");
+        if (phaseKey !== selectionKey) { selectionKey = phaseKey; shortlist = selectedHero = ""; }
+        if (shortlist && !v.action?.heroes.includes(shortlist)) shortlist = "";
         clock = null; clockStart = 0;
         const fragment = document.createDocumentFragment(), hud = el("div", "tm-hud");
         clock = el("span", "tm-clock", "⏱️ 00:00"); hud.append(clock);
@@ -223,20 +224,38 @@
             const choice = U.choices(v, pid, shortlist), labels = { save: "Salve um personagem",
                 ban: "Escolha um personagem adversário para banir", final: "Escolha o segundo personagem",
                 choose: "Escolha seu personagem para este combate" };
-            const box = el("div", "tm-choices"), grid = el("div", "cards-grid");
+            if (!choice.heroes.includes(selectedHero)) selectedHero = "";
+            const box = el("div", "tm-choices"), grid = el("div", "cards-grid"), cards = new Map();
             box.append(el("h2", "tm-title", choice.shortlisting ? "Escolha o segundo finalista" : labels[choice.kind]));
-            box.append(el("p", "tm-hint", choice.shortlisting ? "Depois, escolha qual dos dois vai jogar." : "Toque no personagem para confirmar."));
+            box.append(el("p", "tm-hint", choice.heroes.length
+                ? "Selecione um personagem e confirme abaixo."
+                : "Nenhum personagem disponível para esta escolha."));
+            const confirm = btn("Confirmar escolha", async () => {
+                if (busy || !selectedHero) return;
+                if (choice.shortlisting) {
+                    shortlist = selectedHero; selectedHero = ""; render(v); return;
+                }
+                const hero = selectedHero;
+                confirm.disabled = true;
+                await action("choose", hero);
+                confirm.disabled = !selectedHero;
+            }, "tm-choice-confirm");
+            function updateSelection() {
+                for (const [hero, card] of cards) {
+                    const active = hero === selectedHero;
+                    card.classList.toggle("selected", active);
+                    card.setAttribute("aria-pressed", String(active));
+                }
+                confirm.disabled = busy || !selectedHero;
+            }
             choice.heroes.forEach(h => {
-                const card = btn("", () => {
-                    if (choice.shortlisting) { shortlist = h; render(v); return; }
-                    if (window.confirm((labels[choice.kind] || "Confirmar") + ": " + h + "?")) action("choose", h);
-                }, "card");
+                const card = btn("", () => { if (!busy) { selectedHero = h; updateSelection(); } }, "card");
                 const hero = PERSONAGENS.find(p => p.nome === h);
                 if (hero?.img) { const img = el("img", "card-image"); img.src = hero.img; img.alt = ""; img.loading = "lazy"; card.append(img); }
-                card.append(el("span", "", h)); grid.append(card);
+                card.append(el("span", "", h)); cards.set(h, card); grid.append(card);
             });
-            box.append(grid);
-            if (shortlist) box.append(btn("Voltar à escolha", () => { shortlist = ""; render(v); }, "btn-secondary"));
+            updateSelection(); box.append(grid, confirm);
+            if (shortlist) box.append(btn("Voltar à escolha", () => { shortlist = selectedHero = ""; render(v); }, "btn-secondary"));
             fragment.append(box);
         } else {
             const labels = { ready: "Aguardando o administrador iniciar o confronto.", finished: "Confronto finalizado.",
