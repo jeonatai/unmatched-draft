@@ -537,9 +537,9 @@
             const skip = item.winner == null;
             Core.assert(skip ? b.meta.elimination === "swiss" && round <= Number(b.meta.swissRounds) :
                 [p.a, p.b].includes(item.winner), "Escolha um vencedor para este confronto.");
-            const result = { administrative: true, endedAt: Date.now(), ...(skip ? { skipped: true } : { winner: item.winner }) };
-            matches[item.room] = { ...record, results: { ...(record.results || {}), [st.fightNo]: result } };
-            changes[path(b.code) + "/matches/" + item.room + "/results/" + st.fightNo] = result;
+            const decision = { fightNo: st.fightNo, endedAt: Date.now(), ...(skip ? { skipped: true } : { winner: item.winner }) };
+            matches[item.room] = { ...record, spec: { ...record.spec, administrative: decision } };
+            changes[path(b.code) + "/matches/" + item.room + "/spec/administrative"] = decision;
             targets.push({ key, p, room: item.room });
         }
         for (const { key, p } of targets) {
@@ -779,6 +779,7 @@
         }
         const updated = structuredClone(record);
         updated.results[number] = { ...old, winner, durationMs };
+        if (changed && updated.spec.administrative) delete updated.spec.administrative;
         if (changed) for (let n = number + 1; n <= 3; n++) {
             delete updated.results?.[n]; delete updated.started?.[n]; delete updated.sealed?.[n];
         }

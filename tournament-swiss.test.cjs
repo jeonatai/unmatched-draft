@@ -76,9 +76,9 @@ test("decisões administrativas pontuam sem inventar combates e permitem pular",
     const meta = C.create(input({ names: ["A","B","C","D"], swissRounds: 1 }), "admin", heroes);
     const schedule = { 1: { m0: { a: "p0", b: "p1", room: "x" }, m1: { a: "p2", b: "p3", room: "y" } } };
     const matches = {
-        x: { spec: { a: "p0", b: "p1", mode: "bestof3" }, results: {
-            1: { winner: "p0", endedAt: 2 }, 2: { administrative: true, winner: "p1", endedAt: 3 } } },
-        y: { spec: { a: "p2", b: "p3", mode: "single" }, results: { 1: { administrative: true, skipped: true, endedAt: 3 } } }
+        x: { spec: { a: "p0", b: "p1", mode: "bestof3", administrative: { fightNo: 2, winner: "p1" } },
+            results: { 1: { winner: "p0", endedAt: 2 } } },
+        y: { spec: { a: "p2", b: "p3", mode: "single", administrative: { fightNo: 1, skipped: true } } }
     };
     const a = C.analyze(meta, schedule, matches);
     assert(a.complete); assert.equal(a.points.p1, 1); assert.equal(a.points.p0, 0);

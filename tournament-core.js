@@ -321,12 +321,13 @@
         const results = record.results || {}, started = record.started || {}, sealed = record.sealed || {};
         const score = { [a]: 0, [b]: 0 }, fights = [];
         for (let n = 1; n <= (mode === "bestof3" ? 3 : 1); n++) {
-            const r = results[n];
-            if (r?.administrative) {
-                const winner = [a, b].includes(r.winner) ? r.winner : null;
-                if (winner || r.skipped) return { phase: "finished", winner, skipped: !!r.skipped,
+            const decision = spec.administrative;
+            if (decision?.fightNo === n) {
+                const winner = [a, b].includes(decision.winner) ? decision.winner : null;
+                if (winner || decision.skipped) return { phase: "finished", winner, skipped: !!decision.skipped,
                     administrative: true, score, fights, fightNo: n };
             }
+            const r = results[n];
             if (!r || ![a, b].includes(r.winner)) break;
             const durationMs = Number.isFinite(r.durationMs) ? r.durationMs : Math.max(0, Number(r.endedAt || 0) - Number(started[n] || r.endedAt || 0));
             fights.push({ number: n, winner: r.winner, heroes: sealed[n] || {}, durationMs, endedAt: r.endedAt });
