@@ -10,30 +10,24 @@ const CHANGELOG = {
     title: 'Novidades da atualização',
     versions: [
         {
-            version: 'V0.9.9.4',
-            rev: 9, // reúne as novidades dos torneios
+            version: 'V0.9.9.5',
+            rev: 1,
             items: [
-                { icon: '👥', text: 'A mesclagem associa nomes sem reescrever partidas. O ranking e os perfis somam as estatísticas.' },
-                { icon: '🏆', text: 'Novos torneios concluídos ganham resumo no feed, histórico e troféus de 1º a 3º no perfil.' },
-                { icon: '📦', text: 'Na criação de salas, desmarque personagens individuais dentro das caixas selecionadas.' },
-                { icon: '🎲', text: 'A roleta é opcional e mais rápida. O sorteio independe do toque e evita heróis em outras salas abertas.' },
-                { icon: '🏆', text: 'O suíço prepara as semifinais após a última rodada. O admin pode ajustar a quantidade de rodadas, definir vencedores ou pular pendências.' },
-                { icon: '📌', text: 'O feed identifica semifinais, final e 3º lugar. O botão Ao Vivo mostra quantas salas estão abertas.' },
-                { icon: '🔄', text: 'O suíço continua quando não há mais uma rodada completa sem reencontros.' },
-                { icon: '📱', text: 'Torneios com tela móvel de rolagem única, painel simplificado e acesso lembrado no aparelho.' },
-                { icon: '⚔️', text: 'Confrontos sugeridos automaticamente, com códigos editáveis, mapa e primeiro jogador sorteados. O código da sala abre o confronto pela página inicial.' },
-                { icon: '🔄', text: 'Atualizações em tempo real e reconexão automática. O suíço aceita mais rodadas e classifica os quatro melhores para as semifinais.' },
-                { icon: '🧪', text: 'No simulador local, o admin pode editar os nomes dos NPCs antes de iniciar.' },
-                { icon: '🏆', text: 'Pódio ilustrado do 1º ao 3º lugar. Nas semifinais, a prioridade de escolha segue pontos, derrotas e moeda. Cada jogador escolhe um herói já jogado e recebe os demais sem repetição. O admin pode baixar o histórico em JSON.' },
-                { icon: '🏆', text: 'O suíço classifica os quatro melhores para as semifinais e a final. O administrador define os confrontos e decide empates na última vaga.' },
-                { icon: '📊', text: 'A classificação usa pontos. Em todos os sistemas, o administrador escolhe confrontos simultâneos ou um por vez.' },
-                { icon: '🧪', text: 'O simulador permite definir pares, revelar e escolher personagens e registrar vitórias. Também aceita nome e exclusões dentro do limite disponível.' },
-                { icon: '📋', text: 'Ao definir confrontos, veja se os jogadores já se enfrentaram, com rodada, vencedor e placar.' },
-                { icon: '🔑', text: 'Entre pelo menu Torneio ou pelo Ao Vivo selecionando seu nome. Outro aparelho pode exigir liberação do administrador.' },
-                { icon: '🗑', text: 'Destrua um torneio aberto pelo Ao Vivo com a conta que o criou. Os resultados publicados permanecem no feed.' },
-                { icon: '💾', text: 'Salve uma partida comum com código personalizado e retome o combate em outro momento.' },
-                { icon: '⚔️', text: 'Semifinais com formato próprio: Melhor de 3 com banimento ou 1v1 com quatro personagens, com ou sem banimento.' },
-                { icon: '🏅', text: 'Os vencedores das semifinais disputam a final e os perdedores disputam o 3º lugar. O admin escolhe manter os quatro heróis da semifinal ou sortear novamente.' }
+                { icon: '👥', text: 'Mescle nomes no ranking sem alterar as partidas originais.' },
+                { icon: '🏆', text: 'Novos torneios têm resumo no feed, histórico e troféus de 1º a 3º nos perfis.' },
+                { icon: '🎲', text: 'Escolha heróis individuais nas caixas. A roleta é opcional e o sorteio evita heróis em uso em outras salas.' }
+            ]
+        },
+        {
+            version: 'V0.9.9.4',
+            rev: 8,
+            items: [
+                { icon: '🏆', text: 'Torneios com suíço, semifinais, final, disputa de 3º lugar e pódio. O admin escolhe o formato e o sorteio das finais.' },
+                { icon: '⚔️', text: 'Confrontos sugeridos com mapa, primeiro jogador e código editável. O admin pode corrigir resultados e escolher o ritmo das rodadas.' },
+                { icon: '📱', text: 'Painel móvel simplificado, reconexão e acesso pelo Ao Vivo, que mostra a quantidade de salas abertas.' },
+                { icon: '🧪', text: 'Simulador com nomes de NPCs, personagens, confrontos e resultados editáveis.' },
+                { icon: '📋', text: 'Histórico de confrontos e sorteios disponível para o admin. Torneios abertos podem ser encerrados sem apagar resultados publicados.' },
+                { icon: '💾', text: 'Salve partidas comuns com código personalizado e retome depois.' }
             ]
         },
         {

@@ -37,25 +37,25 @@ function page(seen = null, homeVisible = true) {
 function descendants(el, tag) { return el.descendants().filter(c => c.tag === tag); }
 
 test("abertura automática mostra somente a versão atual", () => {
-    const p = page("V0.9.9.4#8");
+    const p = page("V0.9.9.4#9");
     const overlay = p.document.getElementById("changelog-overlay");
     assert.ok(overlay);
     const badges = overlay.descendants().filter(c => c.className === "cl-badge");
-    assert.deepEqual(badges.map(c => c.textContent), ["V0.9.9.4"]);
+    assert.deepEqual(badges.map(c => c.textContent), ["V0.9.9.5"]);
     descendants(overlay, "button")[0].fire("click");
-    assert.equal(p.storage.value, "V0.9.9.4#9");
+    assert.equal(p.storage.value, "V0.9.9.5#1");
     assert.equal(p.document.getElementById("changelog-overlay"), undefined);
 });
 
 test("botão Novidades abre todas as versões e permite voltar ao botão", () => {
-    const p = page("V0.9.9.4#9");
+    const p = page("V0.9.9.5#1");
     assert.equal(p.document.getElementById("changelog-overlay"), undefined);
     const link = descendants(p.home, "button")[0];
     link.focus(); link.fire("click");
     const overlay = p.document.getElementById("changelog-overlay");
     const versions = descendants(overlay, "details");
     assert.deepEqual(versions.map(v => descendants(v, "summary")[0].textContent),
-        ["V0.9.9.4", "V0.9.9.3", "V0.9.9.2", "V0.9.9.1", "V0.9.9", "V0.9.8", "V0.9.7", "V0.9.6"]);
+        ["V0.9.9.5", "V0.9.9.4", "V0.9.9.3", "V0.9.9.2", "V0.9.9.1", "V0.9.9", "V0.9.8", "V0.9.7", "V0.9.6"]);
     assert.equal(versions[0].open, true);
     assert.ok(versions.slice(1).every(v => !v.open));
     descendants(overlay, "button")[0].fire("click");
