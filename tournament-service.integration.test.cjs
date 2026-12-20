@@ -213,9 +213,10 @@ for (const mode of ["single", "bestof3"]) test("sala de torneio, acesso do apare
     let b = await F.bundle(code), room = b.schedule[1].m0.room, spec = b.matches[room].spec;
     assert(spec.map.img && ["p0", "p1"].includes(spec.first));
     assert.equal(await F.findRoomCode(spec.entryCode), code);
-    await F.setRoomCode(code, room, "ABC123");
+    const customCode = mode === "single" ? "ABC123" : "ABC124";
+    await F.setRoomCode(code, room, customCode);
     assert.equal(await F.findRoomCode(spec.entryCode), null);
-    assert.equal(await F.findRoomCode("ABC123"), code);
+    assert.equal(await F.findRoomCode(customCode), code);
     for (const pid of ["p0", "p1"]) { await F.deviceLogin(code, pid); await F.draw(code, pid, "1"); }
     await F.start(code); await F.startRound(code);
     async function act(pid, phase) {
