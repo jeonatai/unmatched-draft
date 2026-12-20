@@ -141,3 +141,8 @@ body:has(#tournament-dialog[open]) { overflow: hidden; }
   .t-pair > span { display: none; }
   .live-rooms-shell { max-height: 100dvh; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
 }
+
+.t-code-editor { text-align: left; border: 1px solid #383844; border-radius: 9px; padding: 8px 10px; }
+.t-code-editor summary { color: #aebed0; font-size: 13px; font-weight: 700; cursor: pointer; }
+.t-code-editor .t-form { margin-top: 10px; }
+.t-code-editor .t-help { margin: 0; }

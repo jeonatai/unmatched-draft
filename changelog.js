@@ -11,11 +11,12 @@ const CHANGELOG = {
     versions: [
         {
             version: 'V0.9.9.5',
-            rev: 1,
+            rev: 2,
             items: [
                 { icon: '👥', text: 'Mescle nomes no ranking sem alterar as partidas originais.' },
                 { icon: '🏆', text: 'Novos torneios têm resumo no feed, histórico e troféus de 1º a 3º nos perfis.' },
-                { icon: '🎲', text: 'Escolha heróis individuais nas caixas. A roleta é opcional e o sorteio evita heróis em uso em outras salas.' }
+                { icon: '🎲', text: 'Escolha heróis individuais nas caixas. A roleta é opcional e o sorteio evita heróis em uso em outras salas.' },
+                { icon: '⚔️', text: 'O confronto do torneio abre em uma página própria. O admin pode personalizar o código de cada sala.' }
             ]
         },
         {

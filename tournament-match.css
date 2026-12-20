@@ -1,0 +1,61 @@
+/* Página de combate do torneio */
+body.tournament-match-page {
+    min-height: 100vh;
+    min-height: 100dvh;
+    align-items: flex-start;
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 12px calc(20px + env(safe-area-inset-bottom, 0px));
+}
+.tournament-match-shell.container {
+    max-width: 600px;
+    margin: 0 auto;
+    padding: 22px clamp(14px, 4vw, 28px) 26px;
+    text-align: center;
+}
+.tm-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 22px; }
+.tm-back { color: #a4b0be; font-size: 12px; text-decoration: none; font-weight: 700; }
+.tm-back:hover, .tm-back:focus-visible { color: #fff; text-decoration: underline; }
+.tm-connection { color: #76efad; background: #19392c; border: 1px solid #285d41; border-radius: 999px; padding: 4px 9px; font-size: 11px; font-weight: 700; }
+.tm-connection.is-offline { color: #ffd166; background: #42351d; border-color: #69532a; }
+.tm-heading { margin-bottom: 12px; }
+.tm-eyebrow { color: #ff6b81; font-size: 10px; font-weight: 800; letter-spacing: 1.4px; }
+.tm-heading h1 { margin: 4px 0 2px; font-size: clamp(17px, 4vw, 22px); color: #f1f2f6; text-transform: none; letter-spacing: 0; }
+.tm-heading p { margin: 0; font-size: 13px; }
+.tm-notice { padding: 10px 12px; border: 1px solid #77414c; border-radius: 10px; color: #ffc1c7; background: #38232c; font-size: 13px; }
+.tm-hud { display: flex; justify-content: center; align-items: center; gap: 9px; flex-wrap: wrap; margin: 8px 0 18px; }
+.tm-clock { background: #24242d; border: 1px solid #383844; border-radius: 999px; color: #ffd166; padding: 7px 13px; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.tm-status { color: #a4b0be; font-size: 12px; }
+.tm-hud button, .tm-choice-confirm { width: auto; margin: 0; min-height: 42px; padding: 8px 15px; }
+.tm-title { font-size: 16px; margin: 12px 0 0; }
+.tournament-match-shell .matchup-versus { margin: 18px 0 10px; gap: 7px; align-items: stretch; }
+.tournament-match-shell .matchup-versus .vs { align-self: center; }
+.tournament-match-shell .fighter-card { width: calc((100% - 44px) / 2); min-width: 0; min-height: 0; padding: clamp(7px, 2vw, 12px); gap: 6px; overflow-wrap: anywhere; }
+.tournament-match-shell .fighter-card .card-image { height: clamp(76px, 24vw, 150px); width: 100%; object-fit: cover; }
+.tournament-match-shell .fighter-card > span { font-size: 13px; }
+.tournament-match-shell .vs { width: 30px; height: 30px; padding: 4px; font-size: 13px; }
+.tournament-match-shell .fighter-player-name { color: #a4b0be; }
+.tm-first { min-height: 14px; color: #76efad; font-size: 10px; font-weight: 700; }
+.tm-art-fallback { width: 100%; height: clamp(76px, 24vw, 150px); display: grid; place-items: center; border-radius: 8px; background: #1b1b23; color: #a4b0be; font-size: 11px; }
+.tm-map { margin: 18px auto 10px; max-width: 480px; }
+.tm-map img { display: block; width: 100%; height: auto; aspect-ratio: 1.65; object-fit: contain; background: #17171e; border: 1px solid #454552; border-radius: 12px; }
+.tm-map strong { display: block; color: #ffd166; font-size: 14px; margin-top: 6px; }
+.tm-map small, .tm-hint { color: #a4b0be; font-size: 12px; }
+.tm-hint { margin: 8px 0 12px; }
+.tournament-match-shell .judge-buttons { gap: 8px; }
+.tournament-match-shell .judge-buttons button { min-width: 0; padding: 9px 7px; font-size: 14px; overflow-wrap: anywhere; }
+.tm-score { display: flex; align-items: center; justify-content: center; gap: 12px; color: #ced6e0; font-weight: 700; font-size: 14px; }
+.tm-choices .cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tm-choices .card { min-width: 0; width: 100%; margin: 0; min-height: 0; padding: 8px; text-transform: none; letter-spacing: normal; box-shadow: none; }
+.tm-choices .card-image { height: clamp(100px, 28vw, 170px); }
+.tm-login { display: grid; gap: 10px; text-align: left; }
+.tm-login label { display: grid; gap: 5px; font-size: 13px; color: #ced6e0; }
+.tm-login input, .tm-login select { width: 100%; }
+.tm-switch { display: inline-block; width: auto; min-height: 0; margin: 14px auto 0; padding: 5px 9px; background: transparent; color: #a4b0be; border: 0; box-shadow: none; font-size: 11px; text-transform: none; letter-spacing: 0; }
+.tm-history { margin-top: 20px; text-align: left; border-top: 1px solid #30303a; padding-top: 12px; }
+.tm-history summary { color: #a4b0be; font-size: 13px; cursor: pointer; }
+.tm-history p { margin: 8px 0; font-size: 12px; }
+@media (max-width: 380px) {
+    body.tournament-match-page { padding-left: 6px; padding-right: 6px; }
+    .tournament-match-shell.container { padding-left: 10px; padding-right: 10px; }
+    .tournament-match-shell .matchup-versus { gap: 4px; }
+    .tournament-match-shell .fighter-card > span { font-size: 12px; }
+}

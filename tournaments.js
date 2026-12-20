@@ -3,7 +3,7 @@
     "use strict";
     const $ = id => document.getElementById(id);
     const dialog = $("tournament-dialog"), content = $("t-content"), title = $("t-title"), notice = $("t-notice");
-    const C = window.TournamentCore, F = window.TournamentFirebase, Sim = window.TournamentSimulation;
+    const C = window.TournamentCore, F = window.TournamentFirebase, Sim = window.TournamentSimulation, U = window.TournamentMatchUtils;
     if (F.configureMaps && typeof MAPAS_TODOS !== "undefined") F.configureMaps(MAPAS_TODOS);
     const state = { screen: "", code: "", pid: "", room: "", entryCode: "", admin: false, last: "", pairRows: [], sim: null };
     let busy = false, poll = null, tick = null, livePoll = null, liveBusy = false, adminRefreshing = false, lastAdminFetch = 0;
@@ -358,87 +358,14 @@
         try { await navigator.clipboard.writeText(url.toString()); message("Convite copiado."); }
         catch (_) { window.prompt("Copie o convite", url.toString()); }
     }
+    function goToMatch(code, room) {
+        location.assign(U.matchUrl(code, room, location.href));
+    }
     async function openMatch(first = false) {
         const code = state.code, pid = state.pid, v = await F.openPlayer(code, pid, first);
         C.assert(v.record, "Nenhum confronto atribuído.");
-        if (state.entryCode) C.assert(v.record.spec.entryCode === state.entryCode, "Este nome não participa da sala informada.");
-        state.entryCode = ""; state.room = v.room; state.shortlist = "";
-        screen("match", "Meu confronto"); state.last = JSON.stringify(v); renderMatch(v); startPolling();
-    }
-    function arenaInfo(spec, meta) {
-        const box = el("div", "t-arena-info");
-        if (spec.map?.img) {
-            const img = el("img"); img.src = spec.map.img; img.alt = "Mapa " + spec.map.nome; img.loading = "lazy";
-            box.append(img, el("strong", "", spec.map.nome));
-        }
-        if (spec.first) box.append(help("Joga primeiro · " + name(meta, spec.first)));
-        return box;
-    }
-    function arenaMatch(spec, meta, picks) {
-        const arena = el("div", "t-arena");
-        for (const [i, pid] of [spec.a, spec.b].entries()) {
-            if (i) arena.append(el("span", "t-versus", "VS"));
-            const side = el("div", "t-arena-side"), hero = PERSONAGENS.find(h => h.nome === picks[pid]);
-            if (hero?.img) { const img = el("img"); img.src = hero.img; img.alt = ""; side.append(img); }
-            side.append(el("strong", "", name(meta, pid)), help(picks[pid] || "Aguardando escolha"));
-            if (spec.first === pid) side.append(el("span", "t-pill t-active", "Joga primeiro"));
-            arena.append(side);
-        }
-        return arena;
-    }
-    function renderMatch(v) {
-        const { meta, record, state: st, action } = v, spec = record.spec;
-        const c = card(name(meta, spec.a) + " × " + name(meta, spec.b));
-        c.append(help((C.placementLabel(spec.placement) || C.roundLabel(meta, spec.round)) + " · " + phaseLabel(st.phase) + " · " + st.score[spec.a] + " × " + st.score[spec.b]));
-        c.append(arenaInfo(spec, meta));
-        if (st.phase === "ready") {
-            if (C.managedStarts(meta)) c.append(help("Aguardando o administrador liberar o confronto."));
-            else c.append(actions(button("Iniciar confronto", () => matchAction("begin"), "")));
-        }
-        if (action) {
-            const labels = { save: "Salve um personagem", ban: "Bana um personagem adversário", final: "Escolha o segundo personagem",
-                choose: "Escolha seu personagem para o combate" };
-            const shortlisting = spec.ban && spec.mode === "single" && action.kind === "choose" && !state.shortlist;
-            const saved = record.draft?.saves?.[state.pid];
-            const choices = shortlisting ? action.heroes.filter(h => h !== saved) : spec.ban && spec.mode === "single" && action.kind === "choose"
-                ? [saved, state.shortlist].filter(Boolean) : action.heroes;
-            c.append(help(shortlisting ? "Escolha o segundo finalista. Depois você decide qual dos dois jogar." : labels[action.kind]));
-            const grid = el("div", "t-hero-grid");
-            choices.forEach(h => {
-                const b = button("", () => {
-                    if (shortlisting) { state.shortlist = h; renderMatch(v); return; }
-                    if (window.confirm(labels[action.kind] + ": " + h + "?")) matchAction("choose", h);
-                }, "t-hero");
-                const hero = PERSONAGENS.find(x => x.nome === h);
-                if (hero) { const img = el("img"); img.src = hero.img; img.alt = ""; b.append(img); }
-                b.append(el("span", "", h)); grid.append(b);
-            }); c.append(grid);
-        } else if (["save", "ban", "final", "choose", "starting"].includes(st.phase)) c.append(help("Aguardando o outro jogador."));
-        if (st.phase === "playing") {
-            const picks = record.sealed[st.fightNo] || {};
-            c.append(arenaMatch(spec, meta, picks));
-            const clock = el("span", "t-clock", duration(Date.now() - st.startedAt)); clock.dataset.tStart = String(st.startedAt);
-            const line = help("Tempo · "); line.append(clock); c.append(line);
-            c.append(actions(...[spec.a, spec.b].map(p => button(name(meta, p) + " venceu", () => {
-                if (window.confirm("Registrar a vitória de " + name(meta, p) + "?")) matchAction("report", p);
-            }, ""))));
-        }
-        if (st.winner) c.append(el("strong", "", "Vencedor: " + name(meta, st.winner)));
-        if (st.fights.length) {
-            const history = el("details"); history.append(el("summary", "t-help", "Combates registrados"));
-            st.fights.forEach(f => history.append(help("Combate " + f.number + " · " + name(meta, f.winner) + " · " +
-                (f.heroes[spec.a] || "?") + " × " + (f.heroes[spec.b] || "?") + " · " + duration(f.durationMs))));
-            c.append(history);
-        }
-        content.replaceChildren(c, actions(button("Voltar ao torneio", () => run(() => openLobby(state.code)))));
-        if (v.warning) message(v.warning);
-    }
-    function matchAction(kind, value) {
-        run(async () => {
-            const v = await F.playerAction(state.code, state.pid, kind, value);
-            if (state.screen !== "match") return;
-            state.last = JSON.stringify(v); renderMatch(v); if (v.warning) message(v.warning);
-        });
+        if (state.entryCode) C.assert(U.matchesRoom(v, state.entryCode), "Este nome não participa da sala informada.");
+        goToMatch(code, v.record.spec.entryCode || v.room);
     }
     function stopWatching() {
         if (unwatch) unwatch(); unwatch = null;
@@ -447,9 +374,9 @@
     function queueRefresh() {
         clearTimeout(pendingWatch);
         pendingWatch = setTimeout(async () => {
-            if (!dialog.open || !["lobby", "match", "admin"].includes(state.screen)) return;
-            if (busy || adminRefreshing || (state.screen === "admin" && content.contains?.(document.activeElement) &&
-                ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName))) { queueRefresh(); return; }
+            if (!dialog.open || !["lobby", "admin"].includes(state.screen)) return;
+            if (busy || adminRefreshing || (state.screen === "admin" && (content.querySelector?.(".t-code-editor[open]") ||
+                (content.contains?.(document.activeElement) && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName))))) { queueRefresh(); return; }
             const { screen: view, code, pid } = state;
             try {
                 if (view === "lobby") await refreshLobby(false);
@@ -457,11 +384,6 @@
                     adminRefreshing = true;
                     const b = await F.bundle(code);
                     if (state.screen === view && state.code === code && JSON.stringify(b) !== state.last) await adminPanel(b);
-                } else {
-                    const v = await F.openPlayer(code, pid);
-                    if (state.screen === view && state.code === code && v.record && JSON.stringify(v) !== state.last) {
-                        state.last = JSON.stringify(v); renderMatch(v);
-                    }
                 }
             } catch (e) { if (navigator.onLine !== false) message(friendly(e)); }
             finally { adminRefreshing = false; }
@@ -471,7 +393,7 @@
         stopWatching();
         const connection = $("t-connection");
         if (F.watch) unwatch = F.watch(state.code, { admin: state.screen === "admin", pid: state.pid,
-            room: state.screen === "match" ? state.room : "" }, queueRefresh, online => {
+            room: "" }, queueRefresh, online => {
             if (connection) { connection.hidden = online; connection.textContent = online ? "" : "Sem conexão. Tentando reconectar automaticamente…"; }
             if (online) queueRefresh();
         }, () => { if (navigator.onLine !== false) message("A atualização foi interrompida. Verifique a conexão e tente novamente."); });
@@ -621,12 +543,13 @@
                 if (p.placement) row.append(help(C.placementLabel(p.placement)));
                 if (m.spec.map) row.append(help("Mapa · " + m.spec.map.nome + " · Primeiro · " + name(b.meta, m.spec.first)));
                 row.append(help("Sala " + (m.spec.entryCode || p.room).toUpperCase() + " · " + phaseLabel(st.phase) + " · " + st.score[p.a] + " × " + st.score[p.b]));
+                row.append(roomCodeControl(b, p.room));
                 const options = el("details", "t-advanced"); options.append(el("summary", "", "Opções da sala"));
                 options.append(actions(button("Copiar código", () => {
                     const value = (m.spec.entryCode || p.room).toUpperCase();
                     if (navigator.clipboard) navigator.clipboard.writeText(value).then(() => message("Código copiado.")).catch(() => window.prompt("Código da sala", value));
                     else window.prompt("Código da sala", value);
-                }), button("Editar código", () => roomCodeForm(b, p.room))));
+                })));
                 if (current && b.meta.status === "running" && !st.winner && !st.skipped)
                     options.append(actions(button("Definir vencedor pelo admin", () => resolveForm(b, p.room))));
                 if (current && b.meta.status === "running" && st.administrative)
@@ -642,15 +565,19 @@
         }
         content.scrollTop = scroll; startPolling();
     }
-    function roomCodeForm(b, room) {
-        screen("roomCode", "Código da sala");
+    function roomCodeControl(b, room) {
+        const editor = el("details", "t-code-editor"), summary = el("summary", "", "Personalizar código");
         const form = el("form", "t-form"), code = input("text", (b.matches[room].spec.entryCode || "").toUpperCase());
-        code.required = true; code.minLength = code.maxLength = 6;
+        code.required = true; code.minLength = code.maxLength = 6; code.pattern = "[A-Za-z0-9]{6}";
+        code.autocomplete = "off"; code.autocapitalize = "characters"; code.spellcheck = false;
         const submit = el("button", "", "Salvar código"); submit.type = "submit";
-        form.append(field("6 letras ou números", code), actions(submit, button("Voltar", () => run(adminPanel))));
+        form.append(field("Código da sala · 6 letras ou números", code),
+            help("Ao salvar, o código anterior deixa de funcionar."), actions(submit));
         form.addEventListener("submit", e => { e.preventDefault(); run(async () => {
-            await F.setRoomCode(b.code, room, code.value); await adminPanel();
-        }); }); content.append(form);
+            await F.setRoomCode(b.code, room, code.value);
+            await adminPanel(); message("Código da sala atualizado.");
+        }); });
+        editor.append(summary, form); return editor;
     }
     function pairEditor(b, round, correcting, simulated = false) {
         const earlier = Object.fromEntries(Object.entries(b.schedule || {}).filter(([r]) => Number(r) < round));
@@ -958,7 +885,7 @@
         }).observe(live, { attributes: true, attributeFilter: ["open"] });
     }
     window.openTournamentByCode = launch;
-    window.openTournamentRoom = (code, entry) => launchEntry(code, entry);
+    window.openTournamentRoom = (code, entry) => goToMatch(code, entry);
     const incoming = new URLSearchParams(location.search).get("tournament");
-    if (incoming) { const entry = new URLSearchParams(location.search).get("match"); if (entry) launchEntry(incoming, entry); else launch(incoming); }
+    if (incoming) { const entry = new URLSearchParams(location.search).get("match"); if (entry) { try { goToMatch(incoming, entry); } catch (_) { launch(incoming); } } else launch(incoming); }
 })();

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0f0f12">
+    <meta name="robots" content="noindex">
+    <title>Confronto do torneio — Unmatched Draft</title>
+    <link rel="stylesheet" href="style.css?v=0995match1">
+    <link rel="stylesheet" href="tournament-match.css?v=1">
+</head>
+<body class="tournament-match-page">
+    <main class="container tournament-match-shell">
+        <header class="tm-header">
+            <a id="tm-back" class="tm-back" href="index.html">← Voltar ao torneio</a>
+            <span id="tm-connection" class="tm-connection" role="status">Conectando…</span>
+        </header>
+        <div class="tm-heading">
+            <span class="tm-eyebrow">UNMATCHED · TORNEIO</span>
+            <h1 id="tm-title">Confronto</h1>
+            <p id="tm-subtitle"></p>
+        </div>
+        <p id="tm-notice" class="tm-notice" role="status" hidden></p>
+        <section id="tm-content"><p>Carregando confronto…</p></section>
+    </main>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+    <script src="firebase-config.js"></script>
+    <script src="hero-catalog.js?v=1"></script>
+    <script src="tournament-core.js?v=0994enh1"></script>
+    <script src="tournament-summary-data.js?v=0994enh1"></script>
+    <script src="tournament-firebase.js?v=0995match1"></script>
+    <script src="tournament-match-utils.js?v=1"></script>
+    <script src="tournament-match.js?v=1"></script>
+</body>
+</html>

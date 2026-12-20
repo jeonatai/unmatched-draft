@@ -222,6 +222,12 @@ for (const mode of ["single", "bestof3"]) test("sala de torneio, acesso do apare
     await F.setRoomCode(code, room, customCode);
     assert.equal(await F.findRoomCode(spec.entryCode), null);
     assert.equal(await F.findRoomCode(customCode), code);
+    await assert.rejects(F.setRoomCode(code, room, "ABC12"), /6 letras ou números/);
+    await assert.rejects(F.setRoomCode(code, room, ""), /6 letras ou números/);
+    await env.withSecurityRulesDisabled(ctx => ctx.database().ref("rooms/TAKEN1").set({ phase: "playing" }));
+    try { await assert.rejects(F.setRoomCode(code, room, "TAKEN1"), /já está em uso/); }
+    finally { await env.withSecurityRulesDisabled(ctx => ctx.database().ref("rooms/TAKEN1").remove()); }
+    assert.equal(await F.findRoomCode(customCode), code);
     for (const pid of ["p0", "p1"]) { await F.deviceLogin(code, pid); await F.draw(code, pid, "1"); }
     await F.start(code); await F.startRound(code);
     async function act(pid, phase) {

@@ -16,15 +16,16 @@ function page(firebase = {}) {
     }
     const ids = Object.fromEntries(["tournament-dialog","t-content","t-title","t-notice","t-close","btn-go-tournament"].map(id => [id, new Element(id)]));
     const document = { getElementById: id => ids[id] || null, createElement: tag => new Element(tag) };
-    const window = { TournamentCore: C, TournamentSimulation: Sim, TournamentFirebase: { adminUser: async () => ({ uid: "admin" }), ...firebase }, confirm: () => true };
+    const window = { TournamentCore: C, TournamentSimulation: Sim, TournamentMatchUtils: require("./tournament-match-utils.js"), TournamentFirebase: { adminUser: async () => ({ uid: "admin" }), ...firebase }, confirm: () => true };
+    const location = { search: "", href: "http://localhost/index.html", assigned: "", assign(url) { this.assigned = url; } };
     const context = { window, document, PERSONAGENS: Array.from({ length: 100 }, (_, i) => ({ nome: "Herói " + i, img: "" })),
         setInterval: () => 1, clearInterval() {}, setTimeout: () => 1, clearTimeout() {}, navigator: { onLine: true },
-        location: { search: "", href: "http://localhost/" }, URL, URLSearchParams };
+        location, URL, URLSearchParams };
     vm.runInNewContext(fs.readFileSync(__dirname + "/tournaments.js", "utf8"), context);
     const all = () => ids["t-content"].descendants();
     const find = (tag, text) => all().find(n => n.tag === tag && n.textContent === text);
     const click = text => { const b = find("button", text); assert(b, "Botão ausente: " + text); b.emit("click"); };
-    return { ids, all, find, click, window, title: () => ids["t-title"].textContent };
+    return { ids, all, find, click, window, location, title: () => ids["t-title"].textContent };
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
 test("criação e painel oferecem formato independente para as semifinais", async () => {
@@ -95,4 +96,23 @@ test("definição de confronto avisa ao escolher um reencontro e atualiza a indi
     assert.equal(note.hidden, false); assert.match(note.textContent, /Rodada 1.*Ana venceu \(1 × 0\)/);
     selects[1].value = "p2"; selects[1].emit("change");
     assert.equal(note.hidden, true); assert.equal(note.textContent, "");
+});
+
+test("abrir confronto sai do diálogo e navega para a página da sala", async () => {
+    const meta = { title: "Copa", date: 1000, status: "running", round: 1, elimination: "single",
+        mode: "single", players: { p1: { name: "Ana" }, p2: { name: "Bia" } } };
+    const p = page({ cleanCode: x => x, checkRules: async () => {}, meta: async () => meta,
+        members: async () => ({}), drawn: async () => ({}), playerIdentity: async () => ({ pid: "p1" }),
+        read: async () => ({ room: "internal123", round: 1 }), openPlayer: async () =>
+            ({ room: "internal123", record: { spec: { entryCode: "abc123" } } }) });
+    p.window.openTournamentByCode("abcd2345"); await settle();
+    p.click("Abrir meu confronto"); await settle();
+    const url = new URL(p.location.assigned);
+    assert.equal(url.pathname, "/tournament-match.html");
+    assert.equal(url.searchParams.get("t"), "abcd2345"); assert.equal(url.searchParams.get("room"), "ABC123");
+});
+test("código de sala do torneio abre diretamente a página própria", () => {
+    const p = page();
+    p.window.openTournamentRoom("abcd2345", "abc123");
+    assert.equal(new URL(p.location.assigned).searchParams.get("room"), "ABC123");
 });

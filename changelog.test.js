@@ -43,12 +43,12 @@ test("abertura automática mostra somente a versão atual", () => {
     const badges = overlay.descendants().filter(c => c.className === "cl-badge");
     assert.deepEqual(badges.map(c => c.textContent), ["V0.9.9.5"]);
     descendants(overlay, "button")[0].fire("click");
-    assert.equal(p.storage.value, "V0.9.9.5#1");
+    assert.equal(p.storage.value, "V0.9.9.5#2");
     assert.equal(p.document.getElementById("changelog-overlay"), undefined);
 });
 
 test("botão Novidades abre todas as versões e permite voltar ao botão", () => {
-    const p = page("V0.9.9.5#1");
+    const p = page("V0.9.9.5#2");
     assert.equal(p.document.getElementById("changelog-overlay"), undefined);
     const link = descendants(p.home, "button")[0];
     link.focus(); link.fire("click");

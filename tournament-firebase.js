@@ -448,6 +448,7 @@
         await update("admin", changes);
     }
     async function setRoomCode(raw, room, requested) {
+        Core.assert(/^[a-z0-9]{6}$/i.test(String(requested || "").trim()), "O código da sala deve ter 6 letras ou números.");
         const b = await bundle(raw), m = b.matches?.[room];
         Core.assert(m?.spec, "Confronto não encontrado.");
         const [entryCode] = await reserveCodes(b, 1, [requested], [m.spec]);
