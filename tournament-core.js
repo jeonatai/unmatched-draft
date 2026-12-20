@@ -235,7 +235,7 @@
         const swissRounds = elimination === "swiss" ? Number(input.swissRounds) : null;
         assert(elimination !== "swiss" || (Number.isInteger(swissRounds) && swissRounds >= 1 &&
             swissRounds <= maxSwissRounds), "Quantidade de rodadas suíças inválida.");
-        return { ownerUid, title, date: input.date, createdAt: now, mode, poolSize, ban, elimination, semifinalFormat, playoffHeroMode,
+        return { ownerUid, title, date: input.date, createdAt: now, summaryVersion: 1, mode, poolSize, ban, elimination, semifinalFormat, playoffHeroMode,
             heroMode: input.heroMode, roundExecution: input.roundExecution || (elimination === "swiss" ? "parallel" : "sequential"),
             swissRounds, swissPlayoffs: elimination === "swiss" && names.length >= 4, eligible, status: "setup", round: 0,
             players: Object.fromEntries(names.map((name, i) => ["p" + i, { name, generation: "1" }])) };

@@ -14,6 +14,7 @@ global.firebase = firebase;
 global.firebaseConfig = { apiKey: "demo-key", projectId: "demo-tournament",
     authDomain: "demo-tournament.firebaseapp.com", databaseURL: "https://demo-tournament.firebaseio.com" };
 global.TournamentCore = require("./tournament-core.js");
+global.TournamentSummaryData = require("./tournament-summary-data.js");
 const apps = ["tournament-admin-v2", "tournament-player-v2", "tournament-probe-v2"].map(n => {
     const app = firebase.initializeApp(firebaseConfig, n);
     app.auth().useEmulator("http://127.0.0.1:9099", { disableWarnings: true });
@@ -154,6 +155,10 @@ test("cria, sorteia, joga, publica e corrige um 1v1 com duas contas", async () =
     assert.equal(corrected.participants[1].won, true);
     await F.finish(code);
     assert.equal((await F.meta(code)).status, "finished");
+    const summary = (await apps[0].database().ref("posts/" + TournamentSummaryData.postId(code)).get()).val();
+    assert.equal(summary.kind, "tournament-summary");
+    assert.equal(summary.tournamentSummary.title, "Copa");
+    assert.equal(summary.tournamentSummary.podium[0].name, "Bia");
 });
 
 test("suíço inicia todos pelo administrador e mantém os resultados públicos", async () => {

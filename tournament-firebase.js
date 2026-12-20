@@ -621,12 +621,20 @@
             await update("admin", changes);
         } else await update("admin", bumpMeta(b, patch).changes);
     }
+    function summaryChange(meta, b) {
+        if (meta.summaryVersion !== 1 || !root.TournamentSummaryData) return {};
+        const post = root.TournamentSummaryData.build(b.code, meta, b.schedule, b.matches, Core);
+        return { ["posts/" + root.TournamentSummaryData.postId(b.code)]: post };
+    }
     async function finish(raw) {
         const b = await bundle(raw), a = Core.analyze(b.meta, b.schedule, snapshotMatches(b));
         Core.assert(a.finished, "O torneio ainda tem confrontos pendentes.");
         const result = a.placements ? { placements: a.placements } : Core.finalPlacements(b.meta, b.schedule, b.matches);
-        await update("admin", bumpMeta(b, { status: "finished", champions: [result.placements.first], placements: result.placements,
-            ...(result.coins ? { placementCoins: result.coins } : {}) }).changes);
+        const { meta, changes } = bumpMeta(b, { status: "finished", finishedAt: b.meta.finishedAt || Date.now(),
+            champions: [result.placements.first], placements: result.placements,
+            ...(result.coins ? { placementCoins: result.coins } : {}) });
+        Object.assign(changes, summaryChange(meta, b));
+        await update("admin", changes);
     }
     async function status(raw, next) {
         const b = await bundle(raw);
@@ -675,6 +683,10 @@
     }
     async function republish(raw, supplied) {
         const b = supplied || await bundle(raw);
+        if (b.meta.status === "finished") {
+            const changes = summaryChange(b.meta, b);
+            if (Object.keys(changes).length) await update("admin", changes);
+        }
         for (const [room, record] of Object.entries(b.matches || {})) {
             const st = Core.matchState(record.spec, record);
             for (const f of st.fights) await publish("admin", b.code, b.meta, room, record, f.number);
@@ -730,7 +742,8 @@
         }
         await removeResults(b, [...removed.filter(([, m]) => m), ...roomsFrom(b, round + 1)]);
         const { meta, changes } = bumpMeta(b, { round, semifinalRound: semiRound, podiumRound, semifinalDraftVersion: draftVersion,
-            status: b.meta.startedAt ? "running" : "setup", champions: null, placements: null, placementCoins: null });
+            status: b.meta.startedAt ? "running" : "setup", champions: null, placements: null, placementCoins: null, finishedAt: null });
+        if (b.meta.summaryVersion === 1) changes["posts/" + root.TournamentSummaryData.postId(b.code)] = null;
         pairs.forEach(([a, other], i) => {
             const key = "m" + i, old = oldPairs[key];
             if (!other) { nextPairs[key] = { a }; return; }
@@ -787,10 +800,11 @@
         if (changed) {
             const t = trimBundle(b, round + 1);
             t.matches[room] = updated;
-            const c = bumpMeta(b, { status: "running", round, champions: null, placements: null, placementCoins: null,
+            const c = bumpMeta(b, { status: "running", round, champions: null, placements: null, placementCoins: null, finishedAt: null,
                 roomCodes: roomCodes(t.matches),
                 ...(Number(b.meta.semifinalRound) > round ? { semifinalRound: null, podiumRound: null, semifinalDraftVersion: null } : {}) });
             changes = c.changes;
+            if (b.meta.summaryVersion === 1) changes["posts/" + root.TournamentSummaryData.postId(b.code)] = null;
             if (Number(b.meta.semifinalRound) > round) changes[path(b.code) + "/semifinalDraft"] = null;
             for (const k of ["schedule", "matches", "pools", "drawn"]) changes[path(b.code) + "/" + k] = t[k];
             const assignments = {}, links = {}, live = {};
@@ -806,6 +820,8 @@
             changes["tournamentLiveV2/" + b.code] = liveSnapshot(c.meta, t.schedule, t.matches);
         } else changes = { [path(b.code) + "/matches/" + room + "/results/" + number]: updated.results[number],
             ["tournamentLiveV2/" + b.code]: liveSnapshot(b.meta, b.schedule, { ...b.matches, [room]: updated }) };
+        if (!changed && b.meta.status === "finished") Object.assign(changes, summaryChange(b.meta,
+            { ...b, matches: { ...b.matches, [room]: updated } }));
         await update("admin", changes);
         await publish("admin", b.code, b.meta, room, updated, number);
         if (round === b.meta.round) await publishLive("admin", b.code, updated.spec, updated);

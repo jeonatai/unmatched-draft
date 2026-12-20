@@ -33,7 +33,7 @@
     }
 
     function expand(post) {
-        if (!post) return [];
+        if (!post || post.kind === "tournament-summary") return [];
         if (String(post.mode || "").trim().toLowerCase() !== "bestof3") return [post];
         const participants = list(post.participants);
         if (participants.length !== 2 || participants.some(p => !norm(p?.name))) return [];
@@ -98,3 +98,4 @@
 
     return { expand, combatWinner };
 });
+

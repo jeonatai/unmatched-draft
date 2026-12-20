@@ -11,8 +11,12 @@ const CHANGELOG = {
     versions: [
         {
             version: 'V0.9.9.4',
-            rev: 8, // reúne as novidades dos torneios
+            rev: 9, // reúne as novidades dos torneios
             items: [
+                { icon: '👥', text: 'A mesclagem associa nomes sem reescrever partidas. O ranking e os perfis somam as estatísticas.' },
+                { icon: '🏆', text: 'Novos torneios concluídos ganham resumo no feed, histórico e troféus de 1º a 3º no perfil.' },
+                { icon: '📦', text: 'Na criação de salas, desmarque personagens individuais dentro das caixas selecionadas.' },
+                { icon: '🎲', text: 'A roleta é opcional e mais rápida. O sorteio independe do toque e evita heróis em outras salas abertas.' },
                 { icon: '🏆', text: 'O suíço prepara as semifinais após a última rodada. O admin pode ajustar a quantidade de rodadas, definir vencedores ou pular pendências.' },
                 { icon: '📌', text: 'O feed identifica semifinais, final e 3º lugar. O botão Ao Vivo mostra quantas salas estão abertas.' },
                 { icon: '🔄', text: 'O suíço continua quando não há mais uma rodada completa sem reencontros.' },
