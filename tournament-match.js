@@ -5,7 +5,7 @@
     const $ = id => document.getElementById(id);
     const content = $("tm-content"), notice = $("tm-notice"), connection = $("tm-connection");
     const params = new URLSearchParams(location.search);
-    let code, room, pid = "", view = null, stop = null, refreshTimer, busy = false, pending = false;
+    let code, room, pid = "", adminViewing = false, view = null, stop = null, refreshTimer, busy = false, pending = false;
     let signature = "", selectionKey = "", shortlist = "", selectedHero = "", clock = null, clockStart = 0;
     const names = (meta, id) => meta?.players?.[id]?.name || "Jogador";
     function el(tag, cls = "", text = "") {
@@ -39,7 +39,7 @@
     }
     function watch() {
         if (stop) stop();
-        stop = F.watch(code, { pid, room: view?.room || "" }, schedule, status, () => {
+        stop = F.watch(code, { pid, admin: adminViewing, room: view?.room || "" }, schedule, status, () => {
             status(false); inform("A atualização foi interrompida. Tentando reconectar…");
         });
     }
@@ -65,56 +65,86 @@
         const meta = await F.meta(code);
         if (!meta) throw Error("Torneio não encontrado.");
         title(meta);
+        const admin = F.adminUser ? await F.adminUser() : null;
+        if (admin && admin.uid === meta.ownerUid) {
+            const viewer = params.get("viewer");
+            if (viewer) {
+                adminViewing = true;
+                try { if (await enter(viewer)) return; }
+                catch (e) { await loginScreen(meta); inform(friendly(e)); return; }
+            }
+            await loginScreen(meta); return;
+        }
         const resumed = await F.resumePlayer(code);
         if (resumed && await enter(resumed.pid, false)) return;
         await loginScreen(meta);
     }
     async function enter(player, showMismatch = true) {
-        const next = await F.openPlayer(code, player, true);
+        const next = adminViewing ? await F.adminPlayerView(code, player) : await F.openPlayer(code, player, true);
         if (!U.matchesRoom(next, room)) {
             if (showMismatch) inform("Este jogador não participa deste confronto.");
             return false;
         }
-        pid = player; view = next; F.rememberPlayer(code, player);
+        pid = player; view = next; if (!adminViewing) F.rememberPlayer(code, player);
         signature = ""; selectionKey = shortlist = selectedHero = ""; render(next); watch(); return true;
     }
     async function loginScreen(meta) {
         pid = ""; view = null; selectionKey = shortlist = selectedHero = ""; if (stop) { stop(); stop = null; }
-        title(meta, "Entrar no confronto"); status(navigator.onLine !== false);
-        const members = await F.members(code);
+        const admin = F.adminUser ? await F.adminUser() : null;
+        adminViewing = !!admin && admin.uid === meta.ownerUid;
+        title(meta, adminViewing ? "Visualizar confronto" : "Entrar no confronto"); status(navigator.onLine !== false);
+        const members = await F.members(code), ready = F.pinStatus ? await F.pinStatus(code) : {};
         const form = el("form", "tm-login"), label = el("label", "", "Seu nome"), select = el("select");
         select.required = true; select.append(new Option("Selecione seu nome", ""));
-        Object.entries(meta.players || {}).forEach(([id, p]) => select.append(new Option(p.name, id)));
+        Object.entries(meta.players || {}).forEach(([id, p]) => {
+            const option = new Option(p.name, id);
+            if (adminViewing) option.disabled = !members[id] || ready[id] !== members[id];
+            select.append(option);
+        });
         label.append(select);
-        const submit = el("button", "", "Entrar"); submit.type = "submit";
-        form.append(el("p", "tm-hint", "Selecione seu nome para abrir o confronto neste aparelho."), label, submit);
+        const submit = el("button", "", adminViewing ? "Visualizar" : "Continuar"); submit.type = "submit";
+        form.append(el("p", "tm-hint", adminViewing ? "Somente jogadores que já cadastraram senha ficam disponíveis para visualização." :
+            "Selecione seu nome e informe sua senha numérica."), label, submit);
         form.addEventListener("submit", event => { event.preventDefault(); run(async () => {
             const player = select.value;
-            try { await F.deviceLogin(code, player); }
-            catch (e) {
-                if (/outro aparelho/.test(e.message || "")) { passwordScreen(meta, player, !!members[player]); return; }
-                throw e;
-            }
-            if (!await enter(player)) await loginScreen(meta);
+            if (adminViewing) { if (!await enter(player)) await loginScreen(meta); return; }
+            passwordScreen(meta, player, !!members[player], !!members[player] && ready[player] === members[player]);
         }); });
         content.replaceChildren(form);
     }
-    function passwordScreen(meta, player, registered) {
-        title(meta, "Entrar como " + names(meta, player));
-        const form = el("form", "tm-login"), label = el("label", "", "Senha do jogador"), pass = el("input");
-        pass.type = "password"; pass.required = true; pass.minLength = 8; pass.maxLength = 128;
-        pass.autocomplete = "current-password"; label.append(pass);
-        const submit = el("button", "", "Entrar"); submit.type = "submit";
-        form.append(el("p", "tm-hint", "Use a senha já cadastrada para acessar neste aparelho."), label, submit,
-            btn("Escolher outro nome", () => run(() => loginScreen(meta)), "btn-secondary"));
+    function passwordScreen(meta, player, registered, ready) {
+        title(meta, (ready ? "Entrar como " : "Cadastrar senha · ") + names(meta, player));
+        const form = el("form", "tm-login"), label = el("label", "", ready ? "Senha do jogador" : "Nova senha numérica"), pass = el("input");
+        const confirm = el("input"), old = el("input");
+        for (const control of [pass, confirm]) {
+            control.type = "password"; control.required = true; control.minLength = 4; control.maxLength = 15;
+            control.inputMode = "numeric"; control.pattern = "[0-9]{4,15}";
+        }
+        pass.autocomplete = ready ? "current-password" : "new-password"; confirm.autocomplete = "new-password"; label.append(pass);
+        const submit = el("button", "", ready ? "Entrar" : "Cadastrar e entrar"); submit.type = "submit";
+        form.append(el("p", "tm-hint", ready ? "Use a senha cadastrada para acessar neste aparelho." : "Crie uma senha de 4 a 15 dígitos."), label);
+        if (!ready) {
+            const confirmation = el("label", "", "Repita a nova senha"); confirmation.append(confirm); form.append(confirmation);
+            if (registered) {
+                const previous = el("label", "", "Senha anterior (se necessário)"); old.type = "password"; old.autocomplete = "current-password"; previous.append(old);
+                form.append(el("p", "tm-hint", "Use o aparelho original, a senha anterior ou peça a liberação ao administrador."), previous);
+            }
+        }
+        form.append(submit, btn("Escolher outro nome", () => run(() => loginScreen(meta)), "btn-secondary"));
         form.addEventListener("submit", event => { event.preventDefault(); run(async () => {
-            await F.playerLogin(code, player, pass.value); pass.value = "";
+            if (!ready) C.assert(pass.value === confirm.value, "As senhas não coincidem.");
+            await F.playerLogin(code, player, pass.value, old.value); pass.value = confirm.value = old.value = "";
             if (!await enter(player)) await loginScreen(meta);
         }); });
         content.replaceChildren(form); pass.focus();
     }
     async function refresh() {
-        const next = await F.openPlayer(code, pid);
+        let next;
+        try { next = adminViewing ? await F.adminPlayerView(code, pid) : await F.openPlayer(code, pid); }
+        catch (e) {
+            if (adminViewing) await loginScreen(await F.meta(code));
+            throw e;
+        }
         if (!U.matchesRoom(next, room)) {
             if (stop) { stop(); stop = null; }
             clock = null; clockStart = 0;
@@ -183,6 +213,7 @@
         return box;
     }
     function action(kind, value) {
+        if (adminViewing) return;
         return run(async () => {
             const next = await F.playerAction(code, pid, kind, value);
             if (!U.matchesRoom(next, room)) throw Error("O confronto foi alterado pelo administrador.");
@@ -200,10 +231,11 @@
         const fragment = document.createDocumentFragment(), hud = el("div", "tm-hud");
         clock = el("span", "tm-clock", "⏱️ 00:00"); hud.append(clock);
         if (st.phase === "playing") clockStart = Number(st.startedAt) || 0;
-        if (st.phase === "ready" && !C.managedStarts(meta)) hud.append(btn("▶️ Iniciar", () => action("begin")));
+        if (!adminViewing && st.phase === "ready" && !C.managedStarts(meta)) hud.append(btn("▶️ Iniciar", () => action("begin")));
         else hud.append(el("span", "tm-status", ({ ready: "Aguardando início", playing: "Em combate", finished: "Finalizado",
             save: "Escolha de heróis", ban: "Banimento", final: "Escolha final", choose: "Escolha de herói", starting: "Preparando" })[st.phase] || ""));
         fragment.append(hud);
+        if (adminViewing) fragment.append(el("p", "tm-admin-view", "Visualizando " + names(meta, pid) + " · Administrador (somente leitura)"));
         if (spec.mode === "bestof3") fragment.append(el("div", "tm-score",
             names(meta, spec.a) + " " + st.score[spec.a] + " × " + st.score[spec.b] + " " + names(meta, spec.b)));
         if (st.phase === "playing") {
@@ -219,7 +251,10 @@
             [spec.a, spec.b].forEach(p => judge.append(btn("Venceu " + names(meta, p), () => {
                 if (window.confirm("Registrar a vitória de " + names(meta, p) + "?")) action("report", p);
             })));
-            fragment.append(judge);
+            if (!adminViewing) fragment.append(judge);
+        } else if (v.action && adminViewing) {
+            fragment.append(el("h2", "tm-title", "Escolhas disponíveis para " + names(meta, pid)),
+                el("p", "tm-hint", v.action.heroes.join(" · ") || "Nenhum personagem disponível."));
         } else if (v.action) {
             const choice = U.choices(v, pid, shortlist), labels = { save: "Salve um personagem",
                 ban: "Escolha um personagem adversário para banir", final: "Escolha o segundo personagem",
@@ -272,7 +307,10 @@
                 " venceu · " + U.duration(f.durationMs))));
             fragment.append(history);
         }
-        fragment.append(btn("Trocar jogador", () => run(() => loginScreen(meta)), "btn-secondary tm-switch"));
+        fragment.append(btn(adminViewing ? "Visualizar outro jogador" : "Trocar jogador", () => run(async () => {
+            if (!adminViewing && F.playerLogout) { F.forgetActive?.(code); await F.playerLogout(); }
+            await loginScreen(meta);
+        }), "btn-secondary tm-switch"));
         content.replaceChildren(fragment); updateClock();
     }
     function updateClock() { if (clock && clockStart) clock.textContent = "⏱️ " + U.duration(Date.now() - clockStart); }

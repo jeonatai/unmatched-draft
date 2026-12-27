@@ -52,7 +52,7 @@ const vm = require("node:vm");
 const script = fs.readFileSync(__dirname + "/tournament-match.js", "utf8");
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
-function matchPage(initial) {
+function matchPage(initial, admin = false) {
     class Node {
         constructor(tag) { this.tag = tag; this.children = []; this.events = {}; this.textContent = ""; this.className = ""; }
         append(...nodes) { for (const node of nodes) this.children.push(...(node.tag === "fragment" ? node.children : [node])); }
@@ -76,13 +76,14 @@ function matchPage(initial) {
     const F = {
         checkRules: async () => {}, meta: async () => initial.meta, members: async () => ({}), resumePlayer: async () => ({ pid: "p1" }),
         rememberPlayer() {}, openPlayer: async () => current,
+        adminUser:async()=>admin?{uid:"admin"}:null, adminPlayerView:async()=>({...current,adminView:true}),
         watch: () => () => {}, playerAction: async (code, pid, kind, value) => { actions.push([code, pid, kind, value]); return current; }
     };
     const window = { TournamentFirebase: F, TournamentCore: { managedStarts: () => false }, TournamentMatchUtils: U,
         confirm: message => { confirmations.push(message); return true; }, addEventListener: (event, cb) => { events[event] = cb; } };
     const db = { ref: () => ({ once: async () => ({ val: () => 0 }) }) };
     vm.runInNewContext(script, { window, document, db, PERSONAGENS: [{ nome: "Alice", img: "alice.webp" }, { nome: "Bia", img: "bia.webp" }],
-        location: { search: "?t=abcd2345&room=ABC123", href: "https://example.github.io/site/tournament-match.html?t=abcd2345&room=ABC123" },
+        location: { search: "?t=abcd2345&room=ABC123" + (admin ? "&viewer=p1" : ""), href: "https://example.github.io/site/tournament-match.html?t=abcd2345&room=ABC123" },
         navigator: { onLine: true }, URL, URLSearchParams, Option, setInterval() {}, setTimeout() {}, clearTimeout() {}, btoa, unescape, encodeURIComponent });
     return { ids, actions, events, confirmations, all: () => ids["tm-content"].all(), set: v => { current = v; } };
 }
@@ -139,4 +140,13 @@ test("página não exibe um confronto atribuído a outro código", async () => {
     const p = matchPage(wrong); await settle(); await settle();
     assert(!p.all().some(n => n.textContent === "🔥 CONFRONTO! 🔥"));
     assert(p.all().some(n => n.tag === "select"));
+});
+
+
+test("visualização administrativa do confronto não registra vitória nem confirma escolhas", async () => {
+    const v = view("playing"); v.meta = {...v.meta,ownerUid:"admin"};
+    const p = matchPage(v,true); await settle(); await settle();
+    assert(p.all().some(n=>n.textContent.includes("Administrador (somente leitura)")));
+    assert(!p.all().some(n=>n.tag==="button" && n.textContent.startsWith("Venceu")));
+    assert.equal(p.actions.length,0);
 });

@@ -32,7 +32,7 @@ O painel do administrador oferece **Baixar histórico JSON**, com os sorteios re
 
 Sem disputa específica de terceiro lugar, a posição segue a rodada de eliminação. No suíço sem finais, vale a pontuação. Empates restantes usam derrotas e moeda, com o sorteio registrado no histórico.
 
-O administrador define os confrontos manualmente, inicia o torneio e acompanha os códigos internos dos confrontos. Os participantes entram pelo código do torneio, escolhem seu nome e cadastram uma senha na primeira vez. Quem cadastrar primeiro fica associado àquele nome. Compartilhe o código apenas com o grupo e oriente cada pessoa a cadastrar seu nome. O administrador pode redefinir o acesso de um jogador.
+O administrador define os confrontos manualmente, inicia o torneio e acompanha os códigos internos dos confrontos. Os participantes entram pelo código do torneio, escolhem seu nome e cadastram uma senha numérica de 4 a 15 dígitos na primeira vez (zeros à esquerda são mantidos). Quem cadastrar primeiro fica associado àquele nome. A senha é pedida ao selecionar a conta novamente; a sessão desta aba permanece ativa durante a navegação. Compartilhe o código apenas com o grupo e oriente cada pessoa a cadastrar seu nome. O administrador pode redefinir o acesso de um jogador sem apagar seus sorteios ou resultados. Após o participante definir a senha em um aparelho sem sessão administrativa, o dono do torneio pode usar **Visualizar conta** no painel ou selecionar seu nome no lobby. A visualização é somente leitura e não troca a identidade do participante.
 
 O sorteio é preparado com aleatoriedade do navegador e salvo no banco em áreas privadas de cada participante. Cada jogador revela seus próprios personagens uma vez. Os personagens não se repetem na rodada. É preciso haver personagens suficientes para todos os participantes e o tamanho escolhido. Com personagens fixos, o sorteio inicial permanece até o fim.
 
@@ -47,6 +47,12 @@ Em partidas comuns, use Salvar partida para escolher um código de seis letras o
 O painel permite corrigir confrontos e resultados. Alterar um confronto reinicia aquele confronto e remove rodadas posteriores. Alterar um vencedor pode invalidar combates e rodadas posteriores. Confira o aviso antes de confirmar. Cada combate concluído gera um registro 1v1 no feed. Use Reenviar resultados ao feed se uma publicação ficar pendente.
 
 Ao vivo mostra os torneios abertos, quem já sorteou e a situação dos confrontos. O botão Testar com NPCs exige acesso de administrador e roda uma simulação local, sem criar partidas reais ou alterar o feed.
+
+## Atualização para senha numérica
+
+Publique as novas regras mescladas do Realtime Database (passos 5 e 6) **antes** de publicar esta versão do site. A nova pasta `pinReady` armazena somente o UID do participante que definiu sua senha; não armazena a senha. O Firebase Authentication continua responsável por verificar o acesso. Prefira uma senha mais longa para dificultar tentativas de adivinhação.
+
+Contas que usavam a senha automática do aparelho devem escolher a senha numérica no aparelho original. Contas que usavam uma senha antiga podem informá-la ao migrar. A vinculação, sorteios e resultados são mantidos. Se o participante perdeu o aparelho e não conhece a senha anterior, o dono do torneio pode usar **Liberar acesso**, e o participante cadastra uma nova senha. O administrador não pode fazer o cadastro pelo fluxo de jogador enquanto estiver autenticado como administrador.
 
 ## Observações
 

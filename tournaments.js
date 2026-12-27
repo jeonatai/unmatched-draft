@@ -229,10 +229,10 @@
     }
     async function lobbyData() {
         const code = state.code;
-        const [meta, members, drawn, identity, admin] = await Promise.all([
-            F.meta(code), F.members(code), F.drawn(code), F.playerIdentity(code), F.adminUser()]);
+        const [meta, members, drawn, identity, admin, pinReady] = await Promise.all([
+            F.meta(code), F.members(code), F.drawn(code), F.playerIdentity(code), F.adminUser(), F.pinStatus ? F.pinStatus(code) : {}]);
         C.assert(meta, "Torneio não encontrado.");
-        const own = identity?.pid || "", isAdmin = !!admin && meta.ownerUid === admin.uid;
+        const isAdmin = !!admin && meta.ownerUid === admin.uid, own = isAdmin ? "" : identity?.pid || "";
         const assignment = own ? await F.read("player", code, "assignments/" + own) : null;
         const poolRound = assignment?.poolRound || (meta.heroMode === "fixed" ? "1" : (assignment?.round || (meta.status === "setup" ? "1" : "")));
         const pool = own && poolRound && drawn[poolRound]?.[own] ?
@@ -243,7 +243,7 @@
             try { semifinal = await F.semifinalView(code, own); }
             catch (e) { semifinal = { error: friendly(e) }; }
         }
-        return { meta, members, drawn, own, isAdmin, assignment, poolRound, pool: pool || [], liveMatches, semifinal };
+        return { meta, members, pinReady, drawn, own, isAdmin, hasAdmin: !!admin, assignment, poolRound, pool: pool || [], liveMatches, semifinal };
     }
     async function refreshLobby(force) {
         const code = state.code, v = await lobbyData();
@@ -253,7 +253,7 @@
         state.last = signature; state.pid = v.own; state.admin = v.isAdmin; renderLobby(v);
     }
     function renderLobby(v) {
-        const { meta, members, drawn, own, isAdmin, assignment, poolRound, pool, liveMatches, semifinal } = v;
+        const { meta, members, pinReady, drawn, own, isAdmin, hasAdmin, assignment, poolRound, pool, liveMatches, semifinal } = v;
         title.textContent = meta.title; content.replaceChildren();
         const c = card(), status = ({ setup: "Preparação", running: "Em andamento", finished: "Finalizado", cancelled: "Cancelado" })[meta.status];
         c.append(el("div", "t-title-row", status + " · Código " + state.code.toUpperCase()),
@@ -262,15 +262,20 @@
             help("Semifinais: " + semiLabel(meta.semifinalFormat)),
             help("Final e 3º lugar · " + playoffLabel(meta.playoffHeroMode)),
             actions(button("Copiar convite", copyInvite), button("Voltar ao menu", menu)));
-        if (isAdmin) c.append(actions(button("Painel do administrador", () => run(() => adminPanel()))));
+        if (isAdmin) c.append(actions(button("Painel do administrador", () => run(() => adminPanel())),
+            button("Sair do administrador", () => run(async () => { await F.adminLogout(); await openLobby(state.code); }))));
+        else if (hasAdmin) c.append(actions(button("Sair do administrador", () => run(async () => { await F.adminLogout(); await openLobby(state.code); }))));
         else c.append(actions(button("Acesso de administrador", () => adminLogin(() => openLobby(state.code)))));
         content.append(c);
         const roster = card("Jogadores");
         Object.entries(meta.players).forEach(([id, p]) => {
             const row = el("div", "t-roster-item");
-            row.append(button(p.name + (id === own ? " · você" : ""), () => playerLoginForm(id, p, !!members[id])),
-                el("small", "", (members[id] ? "Cadastrado" : "Aguardando senha") +
-                    (drawn[poolRound || 1]?.[id] ? " · Sorteou" : "")));
+            const registered = !!members[id], ready = registered && pinReady[id] === members[id];
+            const open = button(p.name + (id === own ? " · você" : "") + (isAdmin && ready ? " · visualizar" : ""),
+                () => isAdmin ? run(() => adminPlayerPanel(id)) : playerLoginForm(id, p, registered, ready));
+            open.disabled = isAdmin && !ready;
+            row.append(open, el("small", "", (ready ? "Senha cadastrada" : registered ? "Precisa definir a nova senha" : "Aguardando senha") +
+                (drawn[poolRound || 1]?.[id] ? " · Sorteou" : "")));
             roster.append(row);
         }); content.append(roster);
         if (own) {
@@ -327,31 +332,62 @@
             if (hero) { const img = el("img"); img.src = hero.img; img.alt = ""; img.loading = "lazy"; item.append(img); }
             item.append(el("span", "", h)); grid.append(item); }); return grid;
     }
-    function playerLoginForm(pid, p, registered) {
-        if (!F.deviceLogin) return legacyPlayerLogin(pid, p, registered);
-        run(async () => {
-            try { await F.deviceLogin(state.code, pid); await openLobby(state.code); }
-            catch (e) {
-                if (/outro aparelho/.test(e.message || "")) { legacyPlayerLogin(pid, p, true); message(friendly(e)); }
-                else throw e;
+    function playerLoginForm(pid, p, registered, ready) {
+        screen("playerLogin", (ready ? "Entrar como " : "Cadastrar senha · ") + p.name);
+        const form = el("form", "t-form"), pass = input("password"), confirm = input("password"), old = input("password");
+        for (const control of [pass, confirm]) {
+            control.required = true; control.minLength = 4; control.maxLength = 15;
+            control.inputMode = "numeric"; control.pattern = "[0-9]{4,15}";
+        }
+        pass.autocomplete = ready ? "current-password" : "new-password"; confirm.autocomplete = "new-password";
+        const submit = el("button", "", ready ? "Entrar" : "Cadastrar e entrar"); submit.type = "submit";
+        form.append(help(ready ? "Informe a senha escolhida no primeiro acesso." : "Escolha uma senha de 4 a 15 dígitos. Guarde-a para entrar em qualquer aparelho."),
+            field(ready ? "Senha do jogador" : "Nova senha numérica", pass));
+        if (!ready) {
+            form.append(field("Repita a nova senha", confirm));
+            if (registered) {
+                old.autocomplete = "current-password";
+                form.append(help("Conta antiga? No aparelho original, a senha anterior pode ser recuperada automaticamente. Em outro aparelho, informe a senha anterior ou peça a liberação ao administrador."),
+                    field("Senha anterior (se necessário)", old));
             }
-        });
-    }
-    function legacyPlayerLogin(pid, p, registered) {
-        screen("playerLogin", (registered ? "Entrar como " : "Cadastrar ") + p.name);
-        const form = el("form", "t-form"), pass = input("password"), confirm = input("password");
-        pass.required = true; pass.minLength = 8; pass.maxLength = 128; pass.autocomplete = registered ? "current-password" : "new-password";
-        confirm.required = !registered; confirm.minLength = 8; confirm.maxLength = 128; confirm.autocomplete = "new-password";
-        const submit = el("button", "", registered ? "Entrar" : "Cadastrar e entrar"); submit.type = "submit";
-        form.append(field(registered ? "Sua senha" : "Crie uma senha de pelo menos 8 caracteres", pass));
-        if (!registered) form.append(field("Repita a senha", confirm));
+        }
         form.append(actions(submit, button("Voltar", () => run(() => openLobby(state.code)))));
         form.addEventListener("submit", e => { e.preventDefault(); run(async () => {
-            if (!registered) C.assert(pass.value === confirm.value, "As senhas não coincidem.");
-            await F.playerLogin(state.code, pid, pass.value); if (F.rememberPlayer) F.rememberPlayer(state.code, pid);
-            pass.value = confirm.value = ""; await openLobby(state.code);
+            if (!ready) C.assert(pass.value === confirm.value, "As senhas não coincidem.");
+            await F.playerLogin(state.code, pid, pass.value, old.value);
+            pass.value = confirm.value = old.value = ""; await openLobby(state.code);
             if (state.entryCode) await openMatch(true);
         }); }); content.append(form); pass.focus();
+    }
+    async function adminPlayerPanel(pid, refreshed = false) {
+        let v;
+        try { v = await F.adminPlayerView(state.code, pid); }
+        catch (e) { if (refreshed) await openLobby(state.code); throw e; }
+        const { meta, record, state: match } = v;
+        state.pid = pid;
+        const signature = JSON.stringify(v);
+        if (refreshed && state.screen === "adminPlayer" && signature === state.last) return;
+        const scroll = content.scrollTop || 0;
+        screen("adminPlayer", "Conta · " + name(meta, pid)); state.last = signature;
+        const c = card("Visualização administrativa");
+        c.append(help("Modo somente leitura: nenhuma escolha, senha ou sessão do jogador será modificada."),
+            actions(button("Voltar aos participantes", () => run(() => openLobby(state.code))),
+                button("Painel do administrador", () => run(() => adminPanel()))));
+        content.append(c);
+        const own = card("Personagens · " + name(meta, pid));
+        if (v.drawn) own.append(heroGrid(v.pool));
+        else own.append(help("Aguardando o sorteio do participante."));
+        content.append(own);
+        if (record && match) {
+            const spec = record.spec, m = card("Confronto · " + name(meta, spec.a) + " × " + name(meta, spec.b));
+            const url = new URL(U.matchUrl(state.code, spec.entryCode || v.room, location.href));
+            url.searchParams.set("viewer", pid);
+            m.append(help("Rodada " + spec.round + " · " + ({ ready: "Aguardando início", playing: "Em combate", finished: "Finalizado",
+                save: "Escolha de heróis", ban: "Banimento", final: "Escolha final", choose: "Escolha de herói", starting: "Preparando" })[match.phase]),
+                actions(button("Visualizar confronto", () => location.assign(url.toString()), "")));
+            content.append(m);
+        } else content.append(card("Nenhum confronto atribuído"));
+        content.scrollTop = scroll; if (!refreshed) startPolling();
     }
     async function copyInvite() {
         const url = new URL(location.href); url.search = ""; url.hash = ""; url.searchParams.set("tournament", state.code.toUpperCase());
@@ -374,12 +410,13 @@
     function queueRefresh() {
         clearTimeout(pendingWatch);
         pendingWatch = setTimeout(async () => {
-            if (!dialog.open || !["lobby", "admin"].includes(state.screen)) return;
+            if (!dialog.open || !["lobby", "admin", "adminPlayer"].includes(state.screen)) return;
             if (busy || adminRefreshing || (state.screen === "admin" && (content.querySelector?.(".t-code-editor[open]") ||
                 (content.contains?.(document.activeElement) && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName))))) { queueRefresh(); return; }
             const { screen: view, code, pid } = state;
             try {
                 if (view === "lobby") await refreshLobby(false);
+                else if (view === "adminPlayer") await adminPlayerPanel(pid, true);
                 else if (view === "admin") {
                     adminRefreshing = true;
                     const b = await F.bundle(code);
@@ -392,7 +429,7 @@
     function startPolling() {
         stopWatching();
         const connection = $("t-connection");
-        if (F.watch) unwatch = F.watch(state.code, { admin: state.screen === "admin", pid: state.pid,
+        if (F.watch) unwatch = F.watch(state.code, { admin: ["admin", "adminPlayer"].includes(state.screen), pid: state.pid,
             room: "" }, queueRefresh, online => {
             if (connection) { connection.hidden = online; connection.textContent = online ? "" : "Sem conexão. Tentando reconectar automaticamente…"; }
             if (online) queueRefresh();
@@ -428,10 +465,13 @@
         const people = el("details", "t-card t-stack"); people.append(el("summary", "", "Participantes · " + Object.keys(b.meta.players).length));
         Object.entries(b.meta.players).forEach(([pid, p]) => {
             const row = el("div", "t-roster-item t-title-row");
-            row.append(el("span", "", p.name + " · " + (b.members?.[pid] ? "Cadastrado" : "Aguardando senha")
+            const registered = !!b.members?.[pid], ready = registered && b.pinReady?.[pid] === b.members[pid];
+            const view = button("Visualizar conta", () => run(() => adminPlayerPanel(pid)), "");
+            view.disabled = !ready;
+            row.append(el("span", "", p.name + " · " + (ready ? "Senha cadastrada" : registered ? "Precisa definir a nova senha" : "Aguardando senha")
                 + (b.drawn?.[b.assignments?.[pid]?.poolRound || (b.meta.heroMode === "fixed" ? 1 : Math.max(1, b.meta.round))]?.[pid] ? " · Sorteou" : "")),
-                actions(button("Renomear", () => renameForm(b, pid)), button("Liberar outro aparelho", () => run(async () => {
-                    if (!window.confirm("Liberar " + p.name + " em outro aparelho? O acesso anterior será encerrado.")) return;
+                actions(view, button("Renomear", () => renameForm(b, pid)), button("Liberar acesso", () => run(async () => {
+                    if (!window.confirm("Redefinir o acesso de " + p.name + "? O participante deverá cadastrar uma nova senha.")) return;
                     await F.resetPassword(b.code, pid); await adminPanel();
                 })))); people.append(row);
         }); content.append(people);
@@ -786,7 +826,7 @@
     function launch(raw) {
         if (!$("live-rooms-dialog")?.open && !dialog.open) dialog.showModal();
         else if (!dialog.open) { $("live-rooms-dialog").close(); dialog.showModal(); }
-        run(() => openLobby(raw));
+        state.entryCode = ""; run(() => openLobby(raw));
     }
     async function tournamentEntry(raw, entry = "") {
         const code = F.cleanCode(raw); await F.checkRules();
@@ -796,18 +836,17 @@
         const form = el("form", "t-form"), player = select([["", "Selecione seu nome"], ...Object.entries(meta.players).map(([id, p]) => [id, p.name])], "");
         player.required = true;
         const submit = el("button", "", "Entrar"); submit.type = "submit";
-        form.append(help("Neste aparelho, basta selecionar seu nome para continuar."), field("Seu nome", player),
+        const [members, pinReady, admin] = await Promise.all([F.members(code), F.pinStatus(code), F.adminUser()]);
+        const isAdmin = !!admin && admin.uid === meta.ownerUid;
+        form.append(help(isAdmin ? "Escolha um participante que já cadastrou a senha para visualizar sua conta." : "Selecione seu nome e informe ou cadastre sua senha numérica."), field("Seu nome", player),
             actions(submit, button("Voltar", menu)));
+        if (isAdmin) {
+            for (const opt of player.options) if (opt.value) opt.disabled = !members[opt.value] || pinReady[opt.value] !== members[opt.value];
+        }
         form.addEventListener("submit", e => { e.preventDefault(); run(async () => {
-            try { await F.deviceLogin(code, player.value); }
-            catch (error) {
-                if (/outro aparelho/.test(error.message || "")) {
-                    state.pid = player.value; legacyPlayerLogin(player.value, meta.players[player.value], true); message(friendly(error)); return;
-                }
-                throw error;
-            }
-            await openLobby(code);
-            if (state.entryCode) await openMatch(true);
+            if (isAdmin) { await adminPlayerPanel(player.value); return; }
+            const registered = !!members[player.value], ready = registered && pinReady[player.value] === members[player.value];
+            playerLoginForm(player.value, meta.players[player.value], registered, ready);
         }); }); content.append(form);
     }
     function launchEntry(raw, entry = "") {
