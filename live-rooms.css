@@ -310,3 +310,46 @@ body.live-rooms-open { overflow: hidden; }
     .live-timer-status { margin-left: 0; }
 }
 
+
+
+/* Um único contêiner rolável mantém as salas, torneios e formulários acessíveis. */
+.live-rooms-shell { min-height: 0; overflow: hidden; }
+.live-rooms-header, .live-rooms-summary { flex: 0 0 auto; }
+.live-rooms-header > div { min-width: 0; overflow-wrap: anywhere; }
+.live-rooms-body { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.live-rooms-list { overflow: visible; grid-template-columns: minmax(0, 1fr); }
+.live-room-tags { flex: 1 1 0; }
+.live-room-card-top { align-items: flex-start; }
+.live-created-at { overflow-wrap: anywhere; }
+.live-clock { min-width: 0; flex-wrap: wrap; }
+.live-clock-value { white-space: nowrap; }
+.live-round-history small { overflow-wrap: anywhere; }
+.live-delete-form { flex: none; }
+@media (max-width: 600px) {
+    .live-rooms-dialog { position: fixed; inset: 0; width: 100%; max-width: 100%; height: 100vh; height: 100dvh; max-height: 100vh; max-height: 100dvh; border: 0; border-radius: 0; margin: 0; }
+    .live-rooms-shell { height: 100%; max-height: 100%; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+    .live-rooms-header { padding: 14px 14px 12px; align-items: center; }
+    .live-rooms-summary { padding: 10px 14px; }
+    .live-rooms-dialog .live-icon-button { min-width: 44px; width: 44px; height: 44px; min-height: 44px; }
+    .live-rooms-list { padding: 12px; gap: 12px; }
+    .live-room-card { padding: 12px; }
+    .live-room-tags { gap: 5px; }
+    .live-created-at { flex-basis: 100%; font-size: 12px; }
+    .live-player-name { font-size: 14px; }
+    .live-player-hero, .live-side-label { font-size: 12px; }
+    .live-side { padding: 10px 8px; }
+    .live-player-status { font-size: 11px; white-space: normal; }
+    .live-times { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 115px), 1fr)); gap: 10px; }
+    .live-clock { display: grid; gap: 2px; }
+    .live-clock-value { font-size: 19px; }
+    .live-timer-status { grid-column: 1 / -1; margin: 0; }
+    .live-delete-actions { flex-wrap: wrap; }
+    .live-delete-actions button { flex: 1 1 120px; min-height: 44px; }
+    .feed-heading > .live-rooms-toggle { min-height: 44px; flex: 0 0 auto; white-space: nowrap; font-size: 11px; }
+    .live-matchup:has(.live-player + .live-player) { grid-template-columns: minmax(0, 1fr); }
+    .live-matchup:has(.live-player + .live-player) .live-versus { text-align: center; }
+}
+@media (max-width: 360px) {
+    .live-matchup { grid-template-columns: minmax(0, 1fr); }
+    .live-versus { text-align: center; }
+}

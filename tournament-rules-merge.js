@@ -46,12 +46,13 @@
                 Object.fromEntries(Object.keys(v).sort().map(k => [k, canonical(v[k])])) : v;
             const same = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
             const oldTournament = r.tournamentsV2?.$code, newTournament = fragment.rules.tournamentsV2?.$code;
-            const withoutDraft = v => { const copy = JSON.parse(JSON.stringify(v || {})); delete copy.semifinalDraft; return copy; };
+            const withoutDraft = v => { const copy = JSON.parse(JSON.stringify(v || {})); delete copy.semifinalDraft; delete copy.pinReady; return copy; };
             if (!denied(rootRead) || !denied(rootWrite) || !oldTournament || !newTournament ||
                 !same(withoutDraft(oldTournament), withoutDraft(newTournament)) ||
                 !same({ ...r.tournamentsV2, $code: null }, { ...fragment.rules.tournamentsV2, $code: null }) ||
                 reserved.slice(1).some(k => !same(r[k], fragment.rules[k])) ||
-                (oldTournament.semifinalDraft && !same(oldTournament.semifinalDraft, newTournament.semifinalDraft)))
+                (oldTournament.semifinalDraft && !same(oldTournament.semifinalDraft, newTournament.semifinalDraft)) ||
+                (oldTournament.pinReady && !same(oldTournament.pinReady, newTournament.pinReady)))
                 throw Error("As regras de torneio existentes foram personalizadas. Revise-as manualmente.");
             r.tournamentsV2 = fragment.rules.tournamentsV2;
             return out;

@@ -123,11 +123,8 @@ body:has(#tournament-dialog[open]) { overflow: hidden; }
 .t-arena-info img { display: block; width: min(100%, 420px); height: auto; border-radius: 8px; }
 .t-dialog .t-card, .t-dialog .t-form, .t-dialog .t-stack { min-width: 0; }
 .t-dialog .t-card h3 { font-size: 17px; }
-.live-rooms-dialog { max-height: 92dvh; overflow: hidden; }
-.live-rooms-shell { max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; }
-.live-rooms-list, #live-tournaments-list { max-height: none; overflow: visible; }
 @media (max-width: 600px) {
-  .t-dialog, .live-rooms-dialog { position: fixed; inset: 0; width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; }
+  .t-dialog { position: fixed; inset: 0; width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; }
   .t-shell { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
   .t-header { padding: 12px 14px; align-items: center; }
   #t-content { padding: 12px 14px 20px; }
@@ -139,10 +136,28 @@ body:has(#tournament-dialog[open]) { overflow: hidden; }
   .t-pair { grid-template-columns: minmax(0, 1fr); }
   .t-pair > * { grid-column: 1 !important; }
   .t-pair > span { display: none; }
-  .live-rooms-shell { max-height: 100dvh; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
 }
 
 .t-code-editor { text-align: left; border: 1px solid #383844; border-radius: 9px; padding: 8px 10px; }
 .t-code-editor summary { color: #aebed0; font-size: 13px; font-weight: 700; cursor: pointer; }
 .t-code-editor .t-form { margin-top: 10px; }
 .t-code-editor .t-help { margin: 0; }
+
+
+/* Mobile: o menu e as contas não dependem de colunas largas. */
+.t-header > div, .t-card, .t-roster-item, .t-standing > span, .t-live-match { min-width: 0; overflow-wrap: anywhere; }
+.t-roster-item > button { max-width: 100%; white-space: normal; }
+.t-roster-item + .t-roster-item { margin-top: 4px; }
+.t-live-tournament-header > h3 { min-width: 0; flex: 1; }
+#live-tournaments-block .t-live-delete-button { flex: 0 0 auto; }
+@media (max-width: 600px) {
+    .t-dialog .t-close { width: 44px; min-height: 44px; flex-shrink: 0; }
+    .t-dialog .t-roster-item { display: grid; gap: 7px; }
+    .t-dialog .t-roster-item small { margin: 0; }
+    .t-dialog .t-roster-item > button { width: 100%; text-align: left; }
+    .t-dialog .t-roster-item .t-actions { width: 100%; }
+    .t-dialog .t-actions > button, #live-tournaments-block .t-actions > button { min-height: 44px; white-space: normal; overflow-wrap: anywhere; }
+    #live-tournaments-block { padding: 14px 12px 18px; }
+    #live-tournaments-block button.t-live-delete-button { min-height: 44px; width: 44px; }
+    #live-tournaments-block .t-card .t-card { padding: 8px; }
+}

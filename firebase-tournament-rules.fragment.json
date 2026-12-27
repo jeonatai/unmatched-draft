@@ -21,6 +21,13 @@
             ".write": "(((auth != null && root.child('tournamentsV2').child($code).child('meta').child('players').child($pid).exists() && auth.token.email === ($pid + '.' + root.child('tournamentsV2').child($code).child('meta').child('players').child($pid).child('generation').val() + '.' + $code + '@tournament.unmatched.example')) && newData.val() === auth.uid) && !(data.exists()) && newData.exists())"
           }
         },
+        "pinReady": {
+          ".read": true,
+          "$pid": {
+            ".write": "(((auth != null && root.child('tournamentsV2').child($code).child('members').child($pid).val() === auth.uid) && (auth != null && root.child('tournamentsV2').child($code).child('meta').child('players').child($pid).exists() && auth.token.email === ($pid + '.' + root.child('tournamentsV2').child($code).child('meta').child('players').child($pid).child('generation').val() + '.' + $code + '@tournament.unmatched.example')) && !((auth != null && root.child('tournamentAdminsV2').child(auth.uid).val() === true)) && newData.val() === auth.uid) && !(data.exists()) && newData.exists())",
+            ".validate": "((auth != null && root.child('tournamentsV2').child($code).child('members').child($pid).val() === auth.uid) && (auth != null && root.child('tournamentsV2').child($code).child('meta').child('players').child($pid).exists() && auth.token.email === ($pid + '.' + root.child('tournamentsV2').child($code).child('meta').child('players').child($pid).child('generation').val() + '.' + $code + '@tournament.unmatched.example')) && !((auth != null && root.child('tournamentAdminsV2').child(auth.uid).val() === true)) && newData.val() === auth.uid)"
+          }
+        },
         "uids": {
           "$uid": {
             ".read": "(auth != null && $uid === auth.uid)",

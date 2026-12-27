@@ -24,7 +24,7 @@ test("mescla regras antigas sem conceder acesso amplo aos torneios", () => {
     assert(out.rules.posts.$postId.comments.$commentId[".write"]);
     assert.deepEqual(out.rules.posts[".indexOn"], ["timestamp"]);
     assert.deepEqual(merge.merge(out, build(), merge.legacy), out);
-    const previous = structuredClone(out); delete previous.rules.tournamentsV2.$code.semifinalDraft;
+    const previous = structuredClone(out); delete previous.rules.tournamentsV2.$code.semifinalDraft; delete previous.rules.tournamentsV2.$code.pinReady;
     previous.rules.custom = { ".read": "auth != null" };
     assert.deepEqual(merge.merge(previous, build()).rules.custom, previous.rules.custom);
     assert.deepEqual(merge.merge(previous, build()).rules.tournamentsV2, out.rules.tournamentsV2);
@@ -103,3 +103,16 @@ test("no suíço somente o administrador inicia a rodada", () => {
     }
 });
 
+
+
+test("marcação de PIN só pode ser feita pelo participante vinculado e não pelo ADM", () => {
+    const tree = fixture(), path = "tournamentsV2/abcdef23/pinReady/p0";
+    const check = rules.tournamentsV2.$code.pinReady.$pid[".validate"];
+    const write = rules.tournamentsV2.$code.pinReady.$pid[".write"];
+    const player = { uid: "u0", token: { email: "p0.1.abcdef23@tournament.unmatched.example" } };
+    assert(evaluate(check, tree, path, "u0", player, v));
+    assert(evaluate(write, tree, path, "u0", player, v));
+    assert(!evaluate(check, tree, path, "admin", {uid:"admin",token:{email:"admin@example.org"}},v));
+    assert(!evaluate(check, tree, path, "u0", {uid:"u1",token:{email:"p1.1.abcdef23@tournament.unmatched.example"}},v));
+    assert(!evaluate(check, tree, path, "senha123", player, v));
+});

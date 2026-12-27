@@ -170,6 +170,11 @@ function build() {
                         and("data.exists()", eq(val(at("newData", "ownerUid")), val(at("data", "ownerUid"))),
                             eq(val(at("newData", "revision")), "(" + val(at("data", "revision")) + " + 1)")))) },
             members: { ".read": true, "$pid": { ".write": immutable(and(claim("$pid"), eq("newData.val()", "auth.uid"))) } },
+            // Só o titular autenticado pode marcar o cadastro. O UID não é uma senha.
+            pinReady: { ".read": true, "$pid": {
+                ".write": immutable(and(member("$pid"), claim("$pid"), not(admin), eq("newData.val()", "auth.uid"))),
+                ".validate": and(member("$pid"), claim("$pid"), not(admin), eq("newData.val()", "auth.uid"))
+            } },
             uids: { "$uid": { ".read": and(auth, eq("$uid", "auth.uid")),
                 ".write": immutable(and(auth, eq("$uid", "auth.uid"), "newData.isString()", claim("newData.val()"))) } },
             drawn: { ".read": true, "$round": { "$pid": {

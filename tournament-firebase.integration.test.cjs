@@ -127,3 +127,14 @@ test("administrador autorizado cria e corrige configurações", async () => {
     await assertSucceeds(admin.ref("tournamentsV2/abcde234/meta").update({ revision: 2, title: "Editada" }));
     await assertFails(admin.ref("tournamentsV2/abcde234/meta").update({ revision: 2, title: "Inválida" }));
 });
+
+
+test("somente o titular vinculado sinaliza que definiu o PIN", async () => {
+    const a = db("u0"), b = db("u1"), admin = db("admin", "admin@example.org");
+    const p = base + "/pinReady/p0";
+    await assertFails(set(admin, p, "admin"));
+    await assertFails(set(admin, p, "u0"));
+    await assertFails(set(b, p, "u0"));
+    await assertSucceeds(set(a, p, "u0"));
+    await assertSucceeds(get(env.unauthenticatedContext().database(), base + "/pinReady"));
+});

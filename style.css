@@ -2343,3 +2343,24 @@ button:focus-visible { outline-color: #ff6b81; }
 .save-room-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .save-room-actions button { width: auto; flex: 1 1 auto; }
 .save-room-dialog [hidden] { display: none !important; }
+
+
+/* Site em telas pequenas: nomes longos quebram, controles não espremem os cartões. */
+@media (max-width: 600px) {
+    body { padding-inline: clamp(8px, 3vw, 15px); }
+    .container { min-width: 0; max-width: 100%; }
+    .home-tools-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .home-tools-nav button { min-height: 48px; padding: 10px 7px; font-size: 13px; white-space: normal; }
+    .feed-heading { gap: 8px; align-items: center; }
+    .feed-heading > div { min-width: 0; }
+    .feed-post, .feed-participants, .feed-combats, .feed-comment, .feed-post-text, .feed-post-note { min-width: 0; overflow-wrap: anywhere; }
+    .feed-chip { font-size: 12px; }
+    .feed-combat-row { line-height: 1.45; }
+    .feed-comment-form input, .text-input { font-size: 16px; }
+    .cards-grid, .mu-pcts, .mu-actions, .btn-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cards-grid > *, .btn-row > *, .mu-actions > *, .fighter-card { min-width: 0; overflow-wrap: anywhere; }
+    .home-play-panel .btn-row { grid-template-columns: minmax(0, 1fr); }
+    .judge-buttons { gap: 8px; }
+    .judge-buttons button { min-width: 0; padding-inline: 8px; overflow-wrap: anywhere; }
+    .room-code-header { gap: 8px; padding-inline: 10px; }
+}
