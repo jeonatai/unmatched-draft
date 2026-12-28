@@ -8,20 +8,20 @@ const firebase = require("firebase/compat/app");
 require("firebase/compat/auth");
 require("firebase/compat/database");
 const { initializeTestEnvironment } = require("@firebase/rules-unit-testing");
-const merge = require("./tournament-rules-merge.js");
-const fragment = JSON.parse(fs.readFileSync(__dirname + "/firebase-tournament-rules.fragment.json", "utf8"));
+const merge = require("../firebase/tournament-rules-merge.js");
+const fragment = JSON.parse(fs.readFileSync(__dirname + "/../firebase/firebase-tournament-rules.fragment.json", "utf8"));
 global.firebase = firebase;
 global.firebaseConfig = { apiKey: "demo-key", projectId: "demo-tournament",
     authDomain: "demo-tournament.firebaseapp.com", databaseURL: "https://demo-tournament.firebaseio.com" };
-global.TournamentCore = require("./tournament-core.js");
-global.TournamentSummaryData = require("./tournament-summary-data.js");
+global.TournamentCore = require("../assets/js/tournament-core.js");
+global.TournamentSummaryData = require("../assets/js/tournament-summary-data.js");
 const apps = ["tournament-admin-v2", "tournament-player-v2", "tournament-probe-v2"].map(n => {
     const app = firebase.initializeApp(firebaseConfig, n);
     app.auth().useEmulator("http://127.0.0.1:9099", { disableWarnings: true });
     app.database().useEmulator("127.0.0.1", 9000);
     return app;
 });
-require("./tournament-firebase.js");
+require("../assets/js/tournament-firebase.js");
 const F = global.TournamentFirebase;
 F.configureMaps(Array.from({ length: 30 }, (_, i) => ({ nome: "Mapa " + i, img: "maps/" + i + ".webp" })));
 const deviceStorage = new Map();

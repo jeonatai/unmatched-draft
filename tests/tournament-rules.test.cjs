@@ -2,8 +2,8 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const build = require("./tournament-rules.cjs");
-const merge = require("./tournament-rules-merge.js");
+const build = require("../firebase/tournament-rules.cjs");
+const merge = require("../firebase/tournament-rules-merge.js");
 const fs = require("node:fs");
 const rules = build().rules;
 const visit = (o, fn) => { for (const [k, v] of Object.entries(o)) {
@@ -11,7 +11,7 @@ const visit = (o, fn) => { for (const [k, v] of Object.entries(o)) {
     else if (v && typeof v === "object") visit(v, fn);
 } };
 test("trecho gerado corresponde ao arquivo e todas as expressões têm sintaxe válida", () => {
-    assert.deepEqual(JSON.parse(fs.readFileSync(__dirname + "/firebase-tournament-rules.fragment.json", "utf8")), build());
+    assert.deepEqual(JSON.parse(fs.readFileSync(__dirname + "/../firebase/firebase-tournament-rules.fragment.json", "utf8")), build());
     visit(rules, expr => assert.doesNotThrow(() => new Function("return (" + expr + ");")));
 });
 test("mescla regras antigas sem conceder acesso amplo aos torneios", () => {

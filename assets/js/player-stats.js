@@ -10,14 +10,14 @@
 
     function combatWinner(combat, participants) {
         if (!combat) return null;
+        if (combat.winner === 1 || combat.winner === "1") return 0;
+        if (combat.winner === 2 || combat.winner === "2") return 1;
         const name = norm(combat.winnerName);
         const names = participants.map(p => norm(p?.name));
         if (name && names[0] !== names[1]) {
             if (name === names[0]) return 0;
             if (name === names[1]) return 1;
         }
-        if (combat.winner === 1 || combat.winner === "1") return 0;
-        if (combat.winner === 2 || combat.winner === "2") return 1;
         if (combat.isDraw === true || name === "empate") return "draw";
         return null;
     }

@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs"), vm = require("node:vm");
-const C = require("./tournament-core.js"), Sim = require("./tournament-simulator.js");
+const C = require("../assets/js/tournament-core.js"), Sim = require("../assets/js/tournament-simulator.js");
 function page(firebase = {}) {
     class Element {
         constructor(tag) { this.tag = tag; this.children = []; this.events = {}; this.dataset = {}; this.value = ""; this.textContent = ""; }
@@ -16,12 +16,12 @@ function page(firebase = {}) {
     }
     const ids = Object.fromEntries(["tournament-dialog","t-content","t-title","t-notice","t-close","btn-go-tournament"].map(id => [id, new Element(id)]));
     const document = { getElementById: id => ids[id] || null, createElement: tag => new Element(tag) };
-    const window = { TournamentCore: C, TournamentSimulation: Sim, TournamentMatchUtils: require("./tournament-match-utils.js"), TournamentFirebase: { adminUser: async () => ({ uid: "admin" }), ...firebase }, confirm: () => true };
+    const window = { TournamentCore: C, TournamentSimulation: Sim, TournamentMatchUtils: require("../assets/js/tournament-match-utils.js"), TournamentFirebase: { adminUser: async () => ({ uid: "admin" }), ...firebase }, confirm: () => true };
     const location = { search: "", href: "http://localhost/index.html", assigned: "", assign(url) { this.assigned = url; } };
     const context = { window, document, PERSONAGENS: Array.from({ length: 100 }, (_, i) => ({ nome: "Herói " + i, img: "" })),
         setInterval: () => 1, clearInterval() {}, setTimeout: () => 1, clearTimeout() {}, navigator: { onLine: true },
         location, URL, URLSearchParams };
-    vm.runInNewContext(fs.readFileSync(__dirname + "/tournaments.js", "utf8"), context);
+    vm.runInNewContext(fs.readFileSync(__dirname + "/../assets/js/tournaments.js", "utf8"), context);
     const all = () => ids["t-content"].descendants();
     const find = (tag, text) => all().find(n => n.tag === tag && n.textContent === text);
     const click = text => { const b = find("button", text); assert(b, "Botão ausente: " + text); b.emit("click"); };

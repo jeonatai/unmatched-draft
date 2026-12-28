@@ -29,7 +29,7 @@
         return names[randomInt(names.length)];
     }
     // Sorteia números entre os elegíveis, sem reposição; o catálogo resolve o nome.
-    function drawNumbered(catalog, count, blocked, allowed, randomInt) {
+    function drawNumbered(catalog, count, blocked, allowed, randomInt, rotation = null) {
         const excluded = new Set(blocked || []), eligible = Array.isArray(allowed) ? new Set(allowed) : null;
         const byNumber = new Map(), names = new Set();
         catalog.forEach(hero => {
@@ -46,8 +46,17 @@
             throw Error("Não há personagens livres suficientes. Aguarde outra sala terminar ou escolha mais caixas.");
         const result = [];
         for (let i = 0; i < count; i++) {
-            const index = randomInt(numbers.length), number = numbers[index];
+            // O histórico de distribuição só prioriza os menos sorteados.
+            // Entre todos no mesmo nível, a escolha criptográfica é uniforme.
+            let index;
+            if (rotation) {
+                const least = Math.min(...numbers.map(n => Number(rotation["h" + n]) || 0));
+                const indices = numbers.map((n, j) => (Number(rotation["h" + n]) || 0) === least ? j : -1).filter(j => j >= 0);
+                index = indices[randomInt(indices.length)];
+            } else index = randomInt(numbers.length);
+            const number = numbers[index];
             result.push(byNumber.get(number));
+            if (rotation) rotation["h" + number] = (Number(rotation["h" + number]) || 0) + 1;
             numbers[index] = numbers[numbers.length - 1]; numbers.pop();
         }
         return result;
@@ -75,18 +84,35 @@
             if (listener) ref.off("value", listener);
         }
     }
+    const ROTATION_KEY = "_heroDrawRotation";
+    const rotationOf = rooms => ({ ...(rooms[ROTATION_KEY]?.counts || {}) });
+    function withRotation(rooms, rotation) {
+        return Object.keys(rotation).length ? { ...rooms, [ROTATION_KEY]: { counts: rotation } } : rooms;
+    }
     async function changeRoom(db, id, change) {
         return transactRooms(db, rooms => {
-            const current = rooms[id];
-            const next = change(current, activeHeroes(rooms, id), rooms);
+            const rotation = rotationOf(rooms);
+            const next = change(rooms[id], activeHeroes(rooms, id), rooms, rotation);
             if (next === undefined) return undefined;
-            return { ...rooms, [id]: next };
+            return withRotation({ ...rooms, [id]: next }, rotation);
         });
+    }
+    // Sorteio rápido local: usa a mesma rotação global, mas não ocupa uma sala
+    // até que a partida seja salva. A reserva é conferida novamente ao salvar.
+    async function drawLocal(db, change) {
+        let result;
+        const tx = await transactRooms(db, rooms => {
+            const rotation = rotationOf(rooms);
+            result = change(activeHeroes(rooms), rotation);
+            return result ? withRotation(rooms, rotation) : undefined;
+        });
+        if (!tx.committed) throw Error("O sorteio não foi concluído. Tente novamente.");
+        return result;
     }
     function assertFreeHeroes(names, blocked) {
         if (new Set(names).size !== names.length || names.some(n => !n || blocked.includes(n)))
             throw Error("Um ou mais personagens já estão em uso em outra sala. Escolha ou sorteie outros personagens.");
     }
-    return { activeHeroes, available, pick, drawNumbered, transactRooms, changeRoom, assertFreeHeroes };
+    return { activeHeroes, available, pick, drawNumbered, transactRooms, changeRoom, drawLocal, assertFreeHeroes };
 });
 

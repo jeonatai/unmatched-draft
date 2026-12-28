@@ -11,11 +11,12 @@ const CHANGELOG = {
     versions: [
         {
             version: 'V0.9.9.5',
-            rev: 3,
+            rev: 4,
             items: [
                 { icon: '👥', text: 'Mescle nomes no ranking sem alterar as partidas originais.' },
                 { icon: '🏆', text: 'Novos torneios têm resumo no feed, histórico e troféus de 1º a 3º nos perfis.' },
-                { icon: '🎲', text: 'Escolha heróis individuais nas caixas. A roleta é opcional e o sorteio evita heróis em uso em outras salas.' },
+                { icon: '🎲', text: 'Sorteio direto, sem roleta: personagens menos sorteados recebem prioridade, sem repetir os heróis das salas abertas.' },
+                { icon: '✅', text: 'Corrija o vencedor de cada combate durante a Melhor de 3. O placar e as estatísticas são recalculados.' },
                 { icon: '⚔️', text: 'O confronto do torneio abre em uma página própria. O admin pode personalizar o código de cada sala.' },
                 { icon: '🎯', text: 'Na escolha de heróis do torneio, o card selecionado fica vermelho e a confirmação aparece abaixo dos personagens.' }
             ]

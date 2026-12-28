@@ -1,6 +1,6 @@
 "use strict";
 const test = require("node:test"), assert = require("node:assert/strict");
-const R = require("./saved-rooms.js");
+const R = require("../assets/js/saved-rooms.js");
 const clone = x => x == null ? null : JSON.parse(JSON.stringify(x));
 class MemoryDb {
     constructor(entries = {}) { this.data = new Map(Object.entries(entries)); }

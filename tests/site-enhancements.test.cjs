@@ -1,11 +1,11 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const I = require("./player-identity.js");
-const H = require("./hero-draw.js");
-const S = require("./tournament-summary-data.js");
-const C = require("./tournament-core.js");
-const G = require("./player-stats.js");
+const I = require("../assets/js/player-identity.js");
+const H = require("../assets/js/hero-draw.js");
+const S = require("../assets/js/tournament-summary-data.js");
+const C = require("../assets/js/tournament-core.js");
+const G = require("../assets/js/player-stats.js");
 const fs = require("node:fs");
 const vm = require("node:vm");
 
@@ -55,33 +55,6 @@ test("resumo só existe para torneios novos finalizados e não entra nas estatí
     assert.deepEqual(S.awards(posts).get("Ana"), [0, 1, 0]);
     assert.equal(S.awardTitles(posts, "Bia")[0].title, "Copa");
 });
-test("sorteios simultâneos em salas distintas reservam heróis diferentes", async () => {
-    const app = fs.readFileSync(__dirname + "/app.js", "utf8");
-    const pick = app.slice(app.indexOf("function applyRollPick("), app.indexOf("// ---------- tela da roleta ----------"));
-    const reserve = app.slice(app.indexOf("async function pickRoomSlot("), app.indexOf("async function onRollStop()"));
-    const rooms = Object.fromEntries(["A", "B"].map(id => [id, { phase: "roll", roll: {
-        ring: ["X", "Y", "Z", "W"], slots: [{ key: "s0" }, { key: "s1" }], picks: {}
-    } }]));
-    let queue = Promise.resolve();
-    const db = { ref: () => ({ transaction: fn => {
-        const work = queue.then(() => { const next = fn(structuredClone(rooms));
-            if (!next) return { committed: false };
-            Object.keys(rooms).forEach(k => delete rooms[k]); Object.assign(rooms, next);
-            return { committed: true };
-        });
-        queue = work.catch(() => {}); return work;
-    } }) };
-    const make = id => {
-        const context = { db, roomRef: { key: id }, HeroDraw: H, secureRandomInt: () => 0,
-            finalizeRollUpdates: r => ({ phase: "done", selected: r.roll.picks }) };
-        vm.runInNewContext(pick + reserve + ";this.reserve = pickRoomSlot;", context);
-        return context.reserve;
-    };
-    const [a, b] = await Promise.all([make("A")("s0"), make("B")("s0")]);
-    assert.notEqual(a, b);
-    assert.equal(rooms.A.roll.picks.s0, a);
-    assert.equal(rooms.B.roll.picks.s0, b);
-});
 test("troféus seguem nomes associados e não contam duas vezes a mesma pessoa", () => {
     const aliases = I.mergeEntries(["Ana", "Anna"], "Ana Silva");
     const posts = { a: { kind: "tournament-summary", tournamentSummary: { title: "Copa", code: "abcdef23",
@@ -90,7 +63,7 @@ test("troféus seguem nomes associados e não contam duas vezes a mesma pessoa",
 });
 
 test("catálogo tem numeração fixa e sorteio sem reposição por número", () => {
-    const catalog = vm.runInNewContext(fs.readFileSync(__dirname + "/hero-catalog.js", "utf8") + ";PERSONAGENS");
+    const catalog = vm.runInNewContext(fs.readFileSync(__dirname + "/../assets/js/hero-catalog.js", "utf8") + ";PERSONAGENS");
     assert.deepEqual(Array.from(catalog, x => x.numero), Array.from({ length: 63 }, (_, i) => i + 1));
     const blocked = [catalog[0].nome, catalog[1].nome];
     const picked = H.drawNumbered(catalog, 61, blocked, null, n => n - 1);
@@ -100,11 +73,11 @@ test("catálogo tem numeração fixa e sorteio sem reposição por número", () 
     assert.deepEqual(H.drawNumbered(catalog, 1, [], [catalog[10].nome], () => 0).map(h => h.numero), [11]);
     assert.throws(() => H.drawNumbered(catalog, 1, [catalog[10].nome], [catalog[10].nome], () => 0), /não há personagens/i);
 });
-test("sorteio direto e roleta reservam todas as vagas antes de revelar, sem colisões ou alocação parcial", async () => {
-    const app = fs.readFileSync(__dirname + "/app.js", "utf8");
-    const catalog = vm.runInNewContext(fs.readFileSync(__dirname + "/hero-catalog.js", "utf8") + ";PERSONAGENS");
+test("sorteio direto reserva todas as vagas sem colisões ou alocação parcial", async () => {
+    const app = fs.readFileSync(__dirname + "/../assets/js/app.js", "utf8");
+    const catalog = vm.runInNewContext(fs.readFileSync(__dirname + "/../assets/js/hero-catalog.js", "utf8") + ";PERSONAGENS");
     const context = { PERSONAGENS: catalog, HeroDraw: H, secureRandomInt: () => 0 };
-    vm.runInNewContext(app.slice(app.indexOf("function heroObjectByName("), app.indexOf("function applyRollPick(")) + ";this.start = startRoomRoll;", context);
+    vm.runInNewContext(app.slice(app.indexOf("function drawUniqueHeroes("), app.indexOf("// Compatibilidade com salas")) + ";this.start = dealRoomHeroes;", context);
     const rooms = { A: { phase: "lobby", rouletteEnabled: false }, B: { phase: "lobby", rouletteEnabled: true },
         C: { phase: "lobby", rouletteEnabled: false } };
     let queue = Promise.resolve();
@@ -116,12 +89,12 @@ test("sorteio direto e roleta reservam todas as vagas antes de revelar, sem coli
         });
         queue = work.catch(() => {}); return work;
     } }) };
-    const deal = id => H.changeRoom(db, id, (room, blocked) => ({ ...room, ...context.start(room, "single", [1,1,2,2], "single-pick", blocked) }));
+    const deal = id => H.changeRoom(db, id, (room, blocked, _, rotation) => ({ ...room, ...context.start(room, "single", [1,1,2,2], "single-pick", blocked, rotation) }));
     await Promise.all([deal("A"), deal("B")]);
     assert.equal(rooms.A.phase, "single-pick");
     assert.equal(rooms.A.roll, null);
-    assert.equal(rooms.B.phase, "roll");
-    assert.equal(Object.keys(rooms.B.roll.reserved).length, 4);
+    assert.equal(rooms.B.phase, "single-pick");
+    assert.equal(rooms.B.roll, null);
     assert.equal(H.activeHeroes(rooms).length, 8);
     assert.equal(H.activeHeroes(rooms, "B").length, 4);
     rooms.C.heroPool = [...H.activeHeroes(rooms), catalog.find(h => !H.activeHeroes(rooms).includes(h.nome)).nome];
@@ -132,4 +105,32 @@ test("sorteio direto e roleta reservam todas as vagas antes de revelar, sem coli
     rooms.C.heroPool = H.activeHeroes({ A: { ...rooms.A, phase: "single-pick" } });
     await deal("C");
     assert.equal(rooms.C.phase, "single-pick");
+});
+
+test("rotação compartilhada dá espaço a todos mesmo em sorteios repetidos", () => {
+    const catalog = vm.runInNewContext(fs.readFileSync(__dirname + "/../assets/js/hero-catalog.js", "utf8") + ";PERSONAGENS");
+    const counts = {}, all = [];
+    for (let i = 0; i < 63; i++) all.push(H.drawNumbered(catalog, 1, [], null, n => n - 1, counts)[0].numero);
+    assert.equal(new Set(all).size, 63);
+    assert.equal(Math.max(...Object.values(counts)), 1);
+    const chosen = H.drawNumbered(catalog, 2, [catalog[0].nome], null, () => 0, counts);
+    assert.equal(new Set(chosen.map(h => h.numero)).size, 2);
+    assert(chosen.every(h => h.numero !== 1));
+    const copy = { ...counts };
+    assert.throws(() => H.drawNumbered(catalog, 2, [], [catalog[1].nome], () => 0, counts), /não há personagens/i);
+    assert.deepEqual(counts, copy);
+});
+test("sala antiga em sorteio avança automaticamente preservando reservas válidas", () => {
+    const app = fs.readFileSync(__dirname + "/../assets/js/app.js", "utf8");
+    const catalog = vm.runInNewContext(fs.readFileSync(__dirname + "/../assets/js/hero-catalog.js", "utf8") + ";PERSONAGENS");
+    const context = { PERSONAGENS: catalog, HeroDraw: H, secureRandomInt: () => 0 };
+    vm.runInNewContext(app.slice(app.indexOf("function drawUniqueHeroes("), app.indexOf("let legacyDrawPending")) + ";this.complete = completeLegacyDraw;", context);
+    const names = catalog.slice(0,4).map(h => h.nome);
+    const room = { phase: "roll", roll: { kind:"single", next:"single-pick", slots:[{key:"s0",role:1},{key:"s1",role:1},{key:"s2",role:2},{key:"s3",role:2}], reserved:{s0:names[0],s1:names[1],s2:names[2],s3:names[3]} } };
+    const next = context.complete(room, [names[1]], {});
+    assert.equal(next.phase, "single-pick"); assert.equal(next.roll, null);
+    assert.equal(next.p1Cards[0].nome, names[0]);
+    assert.equal(next.p2Cards[0].nome, names[2]);
+    assert.equal(new Set([...next.p1Cards,...next.p2Cards].map(h=>h.nome)).size,4);
+    assert(![...next.p1Cards,...next.p2Cards].some(h=>h.nome===names[1]));
 });

@@ -1,6 +1,6 @@
 "use strict";
 const test = require("node:test"), assert = require("node:assert/strict");
-const C = require("./tournament-core.js"), S = require("./tournament-simulator.js");
+const C = require("../assets/js/tournament-core.js"), S = require("../assets/js/tournament-simulator.js");
 const heroes = Array.from({ length: 30 }, (_, i) => "Herói " + i);
 function create(elimination, roundExecution, poolSize = 2, mode = "single") {
     return S.create({ title: "Copa", date: 1000, names: ["A","B","C","D"], mode, poolSize,

@@ -1,7 +1,5 @@
-.room-roulette-option,.box-hero-choice{display:flex;align-items:center;gap:.65rem;cursor:pointer}
-.room-roulette-option{margin:1rem 0;padding:.8rem;border:1px solid var(--border,#343a46);border-radius:12px;text-align:left}
-.room-roulette-option small{display:block;color:#aeb8c6;font-size:.8rem;margin-top:.2rem}
-.room-roulette-option input,.box-hero-choice input{accent-color:#ff5064;flex:none}
+.box-hero-choice{display:flex;align-items:center;gap:.65rem;cursor:pointer}
+.box-hero-choice input{accent-color:#ff5064;flex:none}
 #box-heroes-list{padding:.65rem;max-height:360px;overflow:auto;overscroll-behavior:contain}
 #box-heroes-list .btn-secondary{width:100%;font-size:.8rem;margin:0 0 .6rem}
 .box-hero-group{display:grid;gap:.22rem;margin:.6rem 0}
@@ -39,5 +37,14 @@
 
 /* Identificador fixo, separado do nome usado pelas estatísticas. */
 .hero-draw-number{display:inline-block;align-self:center;max-width:100%;margin:.15rem 0;padding:.12rem .45rem;border-radius:8px;background:#2b2430;border:1px solid #ff6b7c;color:#ffadb7;font-size:.72rem;font-weight:700;line-height:1.2;white-space:nowrap}
-.room-roulette-option input{width:1.2rem;height:1.2rem}
-.room-roulette-option span{min-width:0}
+
+.series-results{margin:1rem 0;padding:.8rem;border:1px solid #343a46;border-radius:12px;background:#1a1b21;text-align:left}
+.series-results[hidden]{display:none}
+.series-results h3{font-size:1rem;margin:0 0 .5rem;color:#f4f4f8}
+.series-result-row{display:flex;align-items:center;gap:.65rem;padding:.65rem 0;border-top:1px solid #343a46}
+.series-result-row>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.series-result-row strong,.series-result-row small{display:block}
+.series-result-row small{color:#aeb8c6;font-size:.78rem;margin-top:.2rem}
+.series-result-row button{flex:0 0 auto;width:auto;min-height:40px;padding:.45rem .7rem;margin:0;font-size:.78rem}
+#series-correction-winner{width:100%;min-height:44px;padding:.6rem}
+#series-correction-message{color:#ffadb7;min-height:1rem}

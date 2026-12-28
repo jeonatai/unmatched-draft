@@ -24,11 +24,11 @@
     <meta name="twitter:title" content="Unmatched Draft — Sorteio e Draft Online para Unmatched">
     <meta name="twitter:description" content="Sorteie heróis, monte salas e organize partidas de Unmatched online, de graça, com amigos.">
 
-    <link rel="stylesheet" href="style.css?v=0996mobilepin">
-    <link rel="stylesheet" href="live-rooms.css?v=0996mobilepin">
-    <link rel="stylesheet" href="match-manager.css?v=20261217f">
-    <link rel="stylesheet" href="tournaments.css?v=0996mobilepin">
-    <link rel="stylesheet" href="site-enhancements.css?v=0997draw1">
+    <link rel="stylesheet" href="assets/css/style.css?v=0998">
+    <link rel="stylesheet" href="assets/css/live-rooms.css?v=0998">
+    <link rel="stylesheet" href="assets/css/match-manager.css?v=0998">
+    <link rel="stylesheet" href="assets/css/tournaments.css?v=0998">
+    <link rel="stylesheet" href="assets/css/site-enhancements.css?v=0998">
 </head>
 <body class="is-home-screen">
 
@@ -331,17 +331,10 @@
 
         <!-- TELA: Escolher caixas -->
         <!-- TELA: Roleta de personagens -->
-        <div id="screen-roll" class="screen" style="display: none;">
-            <h1>🎰 Sorteio de Heróis</h1>
-            <p id="roll-subtitle" class="roll-subtitle"></p>
-            <div id="roll-window" class="roll-window">
-                <img id="roll-img" class="roll-img" alt="" decoding="async">
-                <div id="roll-name" class="roll-name">—</div>
-            </div>
-            <div id="roll-chips" class="roll-chips"></div>
-            <p id="roll-waiting" class="waiting-text" style="display: none;"></p>
-            <button id="btn-roll-stop" class="btn-roll-stop">🛑 Parar sorteio</button>
-            <button id="btn-roll-auto" class="btn-secondary">⚡ Sortear o resto automaticamente</button>
+        <div id="screen-direct-draw" class="screen" style="display: none;">
+            <h2>Sorteio de personagens</h2>
+            <p id="direct-draw-status" class="waiting-text" role="status">Preparando os personagens disponíveis…</p>
+            <button id="btn-retry-direct-draw" hidden>Tentar novamente</button>
         </div>
 
         <div id="screen-box-select" class="screen" style="display: none;">
@@ -395,9 +388,7 @@
                 <div id="player-names-inputs"></div>
             </div>
 
-            <label class="room-roulette-option"><input type="checkbox" id="room-roulette-enabled">
-                <span>Usar roleta animada (opcional) <small>Desmarcada: sorteio direto por número. Marcada: revele os personagens com a roleta. O resultado é igualmente aleatório.</small></span>
-            </label>
+
             <button id="btn-confirm-create">Confirmar e Criar Sala</button>
             <button id="btn-back-config" class="btn-secondary">Voltar</button>
         </div>
@@ -511,6 +502,11 @@
                 <div class="score-box">🔹 <span id="score-p1-name">J1</span> <span id="score-p1">0</span></div>
                 <div class="score-box">🔸 <span id="score-p2-name">J2</span> <span id="score-p2">0</span></div>
             </div>
+
+            <section id="series-results" class="series-results" hidden aria-label="Resultados da Melhor de 3">
+                <h3>Combates anteriores</h3>
+                <div id="series-results-list"></div>
+            </section>
 
             <div id="combat-active">
                 <h3 id="combat-title">Seleção Secreta de Combate</h3>
@@ -662,6 +658,19 @@
         </div>
     </div>
 
+    <dialog id="series-correction-dialog" class="save-room-dialog" aria-labelledby="series-correction-title">
+        <form id="series-correction-form">
+            <h2 id="series-correction-title">Corrigir combate</h2>
+            <p id="series-correction-heroes"></p>
+            <label for="series-correction-winner">Quem venceu de verdade?</label>
+            <select id="series-correction-winner" class="text-input" required></select>
+            <p id="series-correction-message" role="status"></p>
+            <div class="save-room-actions">
+                <button type="button" class="btn-secondary" id="series-correction-cancel">Cancelar</button>
+                <button type="submit" id="series-correction-confirm">Salvar resultado</button>
+            </div>
+        </form>
+    </dialog>
     <dialog id="save-room-dialog" class="save-room-dialog" aria-labelledby="save-room-title">
         <form id="save-room-form">
             <h2 id="save-room-title">Salvar partida</h2>
@@ -691,24 +700,25 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-    <script src="firebase-config.js"></script>
-    <script src="boxes.js?v=1"></script>
-    <script src="match-editor-data.js?v=20261217f"></script>
-<script src="player-stats.js?v=0991stats1"></script>
-    <script src="player-identity.js?v=0994enh1"></script>
-    <script src="hero-draw.js?v=0997draw1"></script>
-    <script src="saved-rooms.js?v=0997draw1"></script>
-    <script src="tournament-summary-data.js?v=0994enh1"></script>
-    <script src="hero-catalog.js?v=0997draw1"></script>
-    <script src="app.js?v=0997draw1"></script>
-<script src="match-manager.js?v=20261217g"></script>
-    <script src="live-rooms.js?v=20261220c"></script>
-    <script src="tournament-core.js?v=0994enh1"></script>
-    <script src="tournament-firebase.js?v=0995match1"></script>
-    <script src="tournament-match-utils.js?v=1"></script>
-    <script src="tournament-simulator.js?v=0994podio2"></script>
-    <script src="tournaments.js?v=0995match1"></script>
-    <script src="changelog.js?v=0995c"></script>
+    <script src="assets/js/firebase-config.js?v=0998"></script>
+    <script src="assets/js/boxes.js?v=0998"></script>
+    <script src="assets/js/match-editor-data.js?v=0998"></script>
+<script src="assets/js/player-stats.js?v=0998"></script>
+    <script src="assets/js/player-identity.js?v=0998"></script>
+    <script src="assets/js/hero-draw.js?v=0998"></script>
+    <script src="assets/js/saved-rooms.js?v=0998"></script>
+    <script src="assets/js/tournament-summary-data.js?v=0998"></script>
+    <script src="assets/js/hero-catalog.js?v=0998"></script>
+    <script src="assets/js/series-results.js?v=0998"></script>
+    <script src="assets/js/app.js?v=0998"></script>
+<script src="assets/js/match-manager.js?v=0998"></script>
+    <script src="assets/js/live-rooms.js?v=0998"></script>
+    <script src="assets/js/tournament-core.js?v=0998"></script>
+    <script src="assets/js/tournament-firebase.js?v=0998"></script>
+    <script src="assets/js/tournament-match-utils.js?v=0998"></script>
+    <script src="assets/js/tournament-simulator.js?v=0998"></script>
+    <script src="assets/js/tournaments.js?v=0998"></script>
+    <script src="assets/js/changelog.js?v=0998"></script>
 
 
 </body>
