@@ -28,10 +28,18 @@ const deviceStorage = new Map();
 global.localStorage = { getItem: k => deviceStorage.get(k) || null, setItem: (k, v) => deviceStorage.set(k, v),
     removeItem: k => deviceStorage.delete(k) };
 let env, adminUid;
+const pinFor = pid => "000" + pid.slice(1);
+async function loginParticipant(code, pid, pin = pinFor(pid)) {
+    // O emulador compartilha este contexto de JS; simula a troca para um dispositivo não ADM.
+    const wasAdmin = !!await F.adminUser();
+    if (wasAdmin) await F.adminLogout();
+    try { return await F.playerLogin(code, pid, pin); }
+    finally { if (wasAdmin) await F.adminLogin("admin@example.org", "Senha-segura-123"); }
+}
 async function completeInitialSemifinal(code) {
     const b = await F.bundle(code);
     for (const pid of b.semifinalDraft.public.order) {
-        await F.playerLogout(); await F.playerLogin(code, pid, "Senha-" + pid + "-123");
+        await F.playerLogout(); await loginParticipant(code, pid);
         await F.chooseSemifinal(code, pid, "-");
     }
     await F.completeSemifinalDraft(code);
@@ -59,7 +67,7 @@ test("final e 3º lugar usam os heróis da semifinal quando o administrador esco
         semifinalFormat: "single4", playoffHeroMode: "round", roundExecution: "parallel" }, heroes);
     await F.pair(code, [["p0", "p1"], ["p2", "p3"]]);
     async function login(pid, draw) {
-        await F.playerLogout(); await F.playerLogin(code, pid, "Senha-" + pid + "-123");
+        await F.playerLogout(); await loginParticipant(code, pid);
         if (draw) await F.draw(code, pid, draw);
     }
     await completeInitialSemifinal(code);
@@ -104,7 +112,7 @@ test("formato próprio da semifinal pode ser alterado antes do início", async (
     await completeInitialSemifinal(code);
     await F.start(code); await F.startRound(code);
     await assert.rejects(F.setSemifinalFormat(code, "single4"));
-    await F.playerLogout(); await F.playerLogin(code, "p0", "Senha-p0-123");
+    await F.playerLogout(); await loginParticipant(code, "p0");
     const match = await F.openPlayer(code, "p0");
     assert.equal(match.state.phase, "save"); assert.equal(match.action.heroes.length, 4);
 });
@@ -115,7 +123,7 @@ test("cria, sorteia, joga, publica e corrige um 1v1 com duas contas", async () =
         poolSize: 4, ban: false, elimination: "single", heroMode: "round", excluded: [] }, heroes);
     async function login(pid, draw = false) {
         await F.playerLogout();
-        await F.playerLogin(code, pid, "Senha-" + pid + "-123");
+        await loginParticipant(code, pid);
         if (draw) await F.draw(code, pid, 1);
     }
     await login("p0", true); await login("p1", true);
@@ -168,11 +176,11 @@ test("suíço inicia todos pelo administrador e mantém os resultados públicos"
         mode: "single", poolSize: 2, ban: false, elimination: "swiss", swissRounds: 3, heroMode: "round", excluded: [] }, heroes);
     for (const pid of ["p0","p1","p2","p3","p4"]) {
         await F.playerLogout();
-        await F.playerLogin(code, pid, "Senha-" + pid + "-123");
+        await loginParticipant(code, pid);
         await F.draw(code, pid, 1);
     }
     await F.pair(code, [["p0","p2"],["p1","p3"],["p4",null]]); await F.start(code);
-    await F.playerLogout(); await F.playerLogin(code, "p0", "Senha-p0-123");
+    await F.playerLogout(); await loginParticipant(code, "p0");
     await assert.rejects(F.playerAction(code, "p0", "begin"));
     await F.startRound(code);
     const b = await F.bundle(code);
@@ -209,7 +217,7 @@ test("destruição exige a conta criadora e preserva os posts existentes", async
     assert((await apps[0].database().ref("posts/tv2_" + code + "_room_1").get()).exists());
 });
 
-for (const mode of ["single", "bestof3"]) test("sala de torneio, acesso do aparelho e banimentos · " + mode, async () => {
+for (const mode of ["single", "bestof3"]) test("sala de torneio, acesso por senha e banimentos · " + mode, async () => {
     await F.adminLogin("admin@example.org", "Senha-segura-123");
     const code = await F.create({ title: "Arena", date: Date.now(), names: ["Ana", "Bia"], mode,
         poolSize: 4, ban: true, elimination: "single", heroMode: "round", roundExecution: "parallel" },
@@ -228,10 +236,10 @@ for (const mode of ["single", "bestof3"]) test("sala de torneio, acesso do apare
     try { await assert.rejects(F.setRoomCode(code, room, "TAKEN1"), /já está em uso/); }
     finally { await env.withSecurityRulesDisabled(ctx => ctx.database().ref("rooms/TAKEN1").remove()); }
     assert.equal(await F.findRoomCode(customCode), code);
-    for (const pid of ["p0", "p1"]) { await F.deviceLogin(code, pid); await F.draw(code, pid, "1"); }
+    for (const pid of ["p0", "p1"]) { await loginParticipant(code, pid); await F.draw(code, pid, "1"); }
     await F.start(code); await F.startRound(code);
     async function act(pid, phase) {
-        await F.deviceLogin(code, pid);
+        await loginParticipant(code, pid);
         const v = await F.openPlayer(code, pid); assert.equal(v.action.kind, phase);
         const result = await F.playerAction(code, pid, "choose", v.action.heroes[0]);
         assert.equal(result.warning, "");
@@ -240,6 +248,8 @@ for (const mode of ["single", "bestof3"]) test("sala de torneio, acesso do apare
     await act("p0", "ban"); await act("p1", "ban");
     if (mode === "bestof3") { await act("p0", "final"); await act("p1", "final"); }
     await F.playerLogout();
+    assert.equal(await F.resumePlayer(code), null);
+    await loginParticipant(code, "p1");
     assert.equal((await F.resumePlayer(code)).pid, "p1");
     const v = await F.openPlayer(code, "p1");
     assert.equal(v.state.phase, "choose");
@@ -252,7 +262,7 @@ test("admin ajusta rodadas, decide e pula pendências sem criar partidas no feed
         mode: "single", poolSize: 2, ban: false, elimination: "swiss", swissRounds: 2,
         heroMode: "round", roundExecution: "parallel" }, Array.from({ length: 24 }, (_, i) => "Herói " + i));
     await F.autoPair(code); await F.setSwissRounds(code, 1);
-    for (const pid of ["p0","p1","p2","p3"]) { await F.deviceLogin(code, pid); await F.draw(code, pid, "1"); }
+    for (const pid of ["p0","p1","p2","p3"]) { await loginParticipant(code, pid); await F.draw(code, pid, "1"); }
     await F.start(code);
     const b = await F.bundle(code), [a, c] = Object.values(b.schedule[1]);
     await F.resolveMatches(code, [{ room: a.room, winner: a.a }, { room: c.room, winner: null }]);
@@ -264,4 +274,64 @@ test("admin ajusta rodadas, decide e pula pendências sem criar partidas no feed
     assert.equal((await apps[0].database().ref("posts/tv2_" + code + "_" + a.room + "_1").get()).val(), null);
     await F.autoPair(code);
     assert.equal((await F.bundle(code)).meta.semifinalRound, 2);
+});
+
+
+test("PIN escolhido pelo participante, acesso do administrador somente após cadastro e sem trocar sessões", async () => {
+    await F.adminLogin("admin@example.org", "Senha-segura-123");
+    const code = await F.create({title:"Senhas", date:Date.now(), names:["Ana","Bia"], mode:"single",
+        poolSize:2, elimination:"single", heroMode:"round"}, ["A","B","C","D"]);
+    await F.autoPair(code);
+    await assert.rejects(F.adminPlayerView(code, "p0"), /cadastrar sua senha/);
+    await assert.rejects(F.playerLogin(code, "p0", "0001"), /Saia da conta/);
+    await assert.rejects(loginParticipant(code, "p0", "123"), /4 a 15/);
+    const identity = await loginParticipant(code, "p0", "0001");
+    await F.draw(code, "p0", "1");
+    const before = await F.bundle(code);
+    const adminView = await F.adminPlayerView(code, "p0");
+    assert.equal(adminView.adminView, true);
+    assert.deepEqual(adminView.pool, before.pools[1].p0);
+    assert.deepEqual(await F.bundle(code), before);
+    assert.equal((await F.playerIdentity(code)).uid, identity.uid);
+    await assert.rejects(F.adminPlayerView(code, "p1"), /cadastrar sua senha/);
+    await F.playerLogout();
+    assert.equal(await F.resumePlayer(code), null);
+    await assert.rejects(loginParticipant(code, "p0", "0002"));
+    const loggedIn = await loginParticipant(code, "p0", "0001");
+    assert.equal(loggedIn.uid, identity.uid);
+    await F.resetPassword(code, "p0");
+    await assert.rejects(F.adminPlayerView(code, "p0"), /cadastrar sua senha/);
+    const afterReset = await F.bundle(code);
+    assert.deepEqual(afterReset.pools, before.pools);
+    assert.deepEqual(afterReset.drawn, before.drawn);
+    assert.deepEqual(afterReset.matches, before.matches);
+    await loginParticipant(code, "p0", "123456789012345");
+    assert.equal((await F.adminPlayerView(code, "p0")).adminView, true);
+});
+
+
+test("conta antiga preserva UID, sorteio e confronto ao cadastrar PIN", async () => {
+    await F.adminLogin("admin@example.org", "Senha-segura-123");
+    const code = await F.create({title:"Migração",date:Date.now(),names:["Ana","Bia"],mode:"single",poolSize:2,
+        elimination:"single",heroMode:"round"},["A","B","C","D"]);
+    await F.autoPair(code);
+    const original = await F.bundle(code);
+    const legacyEmail = "p0." + original.meta.players.p0.generation + "." + code + "@tournament.unmatched.example";
+    const old = "senha-antiga-1928", user = (await apps[1].auth().createUserWithEmailAndPassword(legacyEmail, old)).user;
+    const base = "tournamentsV2/" + code;
+    await apps[1].database().ref().update({[base+"/members/p0"]:user.uid,[base+"/uids/"+user.uid]:"p0"});
+    await F.draw(code,"p0","1");
+    await assert.rejects(F.adminPlayerView(code,"p0"),/cadastrar sua senha/);
+    await F.adminLogout();
+    const migrated = await F.playerLogin(code,"p0","0123",old);
+    assert.equal(migrated.uid,user.uid);
+    await F.adminLogin("admin@example.org","Senha-segura-123");
+    const after = await F.bundle(code);
+    assert.deepEqual(after.pools,original.pools);
+    assert.deepEqual(after.matches,original.matches);
+    assert.equal(after.drawn[1].p0,true);
+    assert.equal((await F.adminPlayerView(code,"p0")).pid,"p0");
+    await F.playerLogout();
+    await assert.rejects(loginParticipant(code,"p0","1111"));
+    assert.equal((await loginParticipant(code,"p0","0123")).uid,user.uid);
 });

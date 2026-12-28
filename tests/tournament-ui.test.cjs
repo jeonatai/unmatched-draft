@@ -116,3 +116,27 @@ test("código de sala do torneio abre diretamente a página própria", () => {
     p.window.openTournamentRoom("abcd2345", "abc123");
     assert.equal(new URL(p.location.assigned).searchParams.get("room"), "ABC123");
 });
+
+
+test("ADM só pode consultar contas que já definiram senha; jogador vê formulário numérico", async () => {
+    const meta = { ownerUid:"admin", title:"Copa", date:1000, status:"setup", round:1, mode:"single",
+        players:{p1:{name:"Ana"},p2:{name:"Bia"}} };
+    const common = { cleanCode:x=>x, checkRules:async()=>{}, meta:async()=>meta,
+        members:async()=>({p1:"uid1"}), pinStatus:async()=>({p1:"uid1"}), drawn:async()=>({}), playerIdentity:async()=>null };
+    let target;
+    const admin = page({...common,adminPlayerView:async(code,pid)=>{target=[code,pid];return {meta,pool:[],drawn:false};}});
+    admin.window.openTournamentByCode("abcd2345"); await settle();
+    assert.equal(admin.find("button","Bia").disabled,true);
+    assert(!admin.find("button","Ana · visualizar").disabled);
+    admin.click("Ana · visualizar"); await settle();
+    assert.deepEqual(target,["abcd2345","p1"]);
+    assert.equal(admin.title(),"Conta · Ana");
+    assert(admin.all().some(n=>n.textContent.includes("Modo somente leitura")));
+    const player = page({...common,adminUser:async()=>null});
+    player.window.openTournamentByCode("abcd2345"); await settle();
+    player.click("Bia");
+    assert.equal(player.title(),"Cadastrar senha · Bia");
+    const inputs = player.all().filter(n=>n.tag==="input" && n.type==="password");
+    assert.equal(inputs.length,2);
+    assert(inputs.every(n=>n.inputMode==="numeric" && n.minLength===4 && n.maxLength===15));
+});

@@ -77,68 +77,79 @@
         try { return (await db("admin").ref("tournamentAdminsV2/" + user.uid).get()).val() === true ? user : null; }
         catch (_) { return null; }
     }
-    async function playerLogin(raw, pid, password) {
-        await checkRules();
-        const code = cleanCode(raw), meta = await read("player", code, "meta"), p = meta?.players?.[pid];
-        Core.assert(meta?.status !== "deleted" && p && password.length >= 8, "Escolha um jogador e use uma senha de pelo menos 8 caracteres.");
-        const email = pid + "." + p.generation + "." + code + "@tournament.unmatched.example";
-        const a = auth("player");
-        await sessionPersistence(a, true);
-        const existing = await read("player", code, "members/" + pid);
-        let credential;
-        if (existing) credential = await a.signInWithEmailAndPassword(email, password);
-        else {
-            try { credential = await a.createUserWithEmailAndPassword(email, password); }
-            catch (e) {
-                if (e.code !== "auth/email-already-in-use") throw e;
-                credential = await a.signInWithEmailAndPassword(email, password);
-            }
-        }
-        const uid = credential.user.uid;
-        if (existing === uid) return { code, pid, uid };
-        if (existing) { await a.signOut(); throw Error("Este nome já está associado a outra conta."); }
-        try {
-            await update("player", {
-                [path(code) + "/members/" + pid]: uid,
-                [path(code) + "/uids/" + uid]: pid
-            });
-        } catch (e) {
-            const bound = await read("player", code, "members/" + pid);
-            if (bound !== uid) { await a.signOut(); throw e; }
-        }
-        return { code, pid, uid };
+    // Firebase exige pelo menos seis caracteres. O prefixo permite PINs de 4 dígitos
+    // sem perder zeros à esquerda. O PIN nunca é gravado no Realtime Database/localStorage.
+    function pinCredential(pin) {
+        Core.assert(typeof pin === "string" && /^[0-9]{4,15}$/.test(pin), "Use uma senha numérica de 4 a 15 dígitos.");
+        return "UnmatchedPIN:" + pin;
     }
     const deviceKey = (code, pid, generation) => "unmatched_tournament_device_" + code + "_" + pid + "_" + generation;
     function deviceRead(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
     function deviceWrite(key, value) { try { localStorage.setItem(key, value); return true; } catch (_) { return false; } }
-    function deviceSecret() {
-        const bytes = new Uint8Array(32); globalThis.crypto.getRandomValues(bytes);
-        return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
-    }
-    async function deviceLogin(raw, pid) {
-        const code = cleanCode(raw), meta = await read("player", code, "meta"), p = meta?.players?.[pid];
-        Core.assert(p && meta.status !== "deleted", "Jogador ou torneio não encontrado.");
-        const key = deviceKey(code, pid, p.generation), existing = await read("player", code, "members/" + pid);
-        let secret = deviceRead(key);
-        const current = await playerIdentity(code);
-        if (current?.pid === pid) { deviceWrite("unmatched_tournament_active_" + code, pid); return current; }
-        if (!secret && existing) throw Error("Este nome está vinculado a outro aparelho. Peça ao administrador para liberar o acesso ou use a senha antiga uma vez.");
-        if (!secret) {
-            secret = deviceSecret();
-            Core.assert(deviceWrite(key, secret), "Ative o armazenamento do navegador para entrar sem senha.");
+    function deviceRemove(key) { try { localStorage.removeItem(key); } catch (_) {} }
+    async function pinStatus(raw) {
+        const code = cleanCode(raw);
+        try { return await read("player", code, "pinReady") || {}; }
+        catch (e) {
+            if (permission(e)) throw Error("Atualize as regras do Firebase em tournament-setup.html para habilitar as senhas dos participantes.");
+            throw e;
         }
-        const identity = await playerLogin(code, pid, secret);
-        deviceWrite("unmatched_tournament_active_" + code, pid);
-        return identity;
+    }
+    async function playerLogin(raw, pid, pin, legacyPassword = "") {
+        const password = pinCredential(pin);
+        await checkRules();
+        Core.assert(!await adminUser(), "Saia da conta de administrador para cadastrar ou usar a senha de um jogador.");
+        const code = cleanCode(raw), meta = await read("player", code, "meta"), p = meta?.players?.[pid];
+        Core.assert(meta && meta.status !== "deleted" && p, "Escolha um jogador válido.");
+        const email = pid + "." + p.generation + "." + code + "@tournament.unmatched.example";
+        const a = auth("player");
+        // Mantém apenas a sessão durante a navegação/atualização desta aba.
+        await sessionPersistence(a);
+        const existing = await read("player", code, "members/" + pid), ready = (await pinStatus(code))[pid];
+        const key = deviceKey(code, pid, p.generation);
+        let credential;
+        try {
+            if (existing) {
+                try { credential = await a.signInWithEmailAndPassword(email, password); }
+                catch (e) {
+                    if (ready || !/auth\/(invalid-credential|invalid-login-credentials|wrong-password|user-not-found)/.test(e.code || "")) throw e;
+                    const old = deviceRead(key) || legacyPassword;
+                    Core.assert(old, "Para definir a nova senha, use o aparelho original ou informe a senha anterior. Se perdeu o acesso, peça a liberação ao administrador.");
+                    credential = await a.signInWithEmailAndPassword(email, old);
+                    Core.assert(credential.user.uid === existing, "Este nome já está associado a outra conta.");
+                    await credential.user.updatePassword(password);
+                }
+            } else {
+                try { credential = await a.createUserWithEmailAndPassword(email, password); }
+                catch (e) {
+                    if (e.code !== "auth/email-already-in-use") throw e;
+                    credential = await a.signInWithEmailAndPassword(email, password);
+                }
+            }
+            const uid = credential.user.uid;
+            Core.assert(!existing || existing === uid, "Este nome já está associado a outra conta.");
+            if (!existing) {
+                try {
+                    await update("player", {
+                        [path(code) + "/members/" + pid]: uid,
+                        [path(code) + "/uids/" + uid]: pid
+                    });
+                } catch (e) {
+                    if (await read("player", code, "members/" + pid) !== uid) throw e;
+                }
+            }
+            if (ready !== uid) await ref("player", code, "pinReady/" + pid).set(uid);
+            Core.assert(await read("player", code, "members/" + pid) === uid, "O acesso foi redefinido. Entre novamente.");
+            deviceRemove(key);
+            rememberPlayer(code, pid);
+            return { code, pid, uid };
+        } catch (e) { await a.signOut().catch(() => {}); throw e; }
     }
     async function resumePlayer(raw) {
-        const code = cleanCode(raw), pid = deviceRead("unmatched_tournament_active_" + code);
-        if (!pid) return null;
-        const current = await playerIdentity(code);
-        if (current?.pid === pid) return current;
-        try { return await deviceLogin(code, pid); } catch (_) { return null; }
+        // Não reautentica com segredo de dispositivo: seleção de jogador sempre exige o PIN.
+        return playerIdentity(raw);
     }
-    function forgetActive(raw) { try { localStorage.removeItem("unmatched_tournament_active_" + cleanCode(raw)); } catch (_) {} }
+    function forgetActive(raw) { deviceRemove("unmatched_tournament_active_" + cleanCode(raw)); }
     function rememberPlayer(raw, pid) { deviceWrite("unmatched_tournament_active_" + cleanCode(raw), pid); }
     async function playerIdentity(raw) {
         const code = cleanCode(raw);
@@ -147,8 +158,32 @@
         if (!user) return null;
         try {
             const pid = await read("player", code, "uids/" + user.uid);
-            return pid && await read("player", code, "members/" + pid) === user.uid ? { code, pid, uid: user.uid } : null;
+            return pid && await read("player", code, "members/" + pid) === user.uid &&
+                (await pinStatus(code))[pid] === user.uid ? { code, pid, uid: user.uid } : null;
         } catch (_) { return null; }
+    }
+    async function adminPlayerView(raw, pid) {
+        // Usa exclusivamente a conta do dono; nunca autentica como o jogador nem altera sua sessão.
+        const code = cleanCode(raw), user = await adminUser();
+        Core.assert(user, "Entre como administrador.");
+        const meta = await read("admin", code, "meta");
+        Core.assert(meta && meta.status !== "deleted" && meta.ownerUid === user.uid && meta.players?.[pid],
+            "Somente o administrador deste torneio pode visualizar o jogador.");
+        const [member, ready, drawn, assignment] = await Promise.all([
+            read("admin", code, "members/" + pid), read("admin", code, "pinReady/" + pid),
+            read("admin", code, "drawn"), read("admin", code, "assignments/" + pid)]);
+        Core.assert(member && ready === member, "Aguarde o participante cadastrar sua senha em um aparelho sem acesso de administrador.");
+        const poolRound = assignment?.poolRound || (meta.heroMode === "fixed" ? "1" : (assignment?.round || (meta.status === "setup" ? "1" : "")));
+        const pool = poolRound && drawn?.[poolRound]?.[pid] ? await read("admin", code, "pools/" + poolRound + "/" + pid) || [] : [];
+        const room = assignment?.room, record = room ? await read("admin", code, "matches/" + room) : null;
+        const state = record ? Core.matchState(record.spec, record) : null;
+        let action = null;
+        if (record) {
+            const other = record.spec.a === pid ? record.spec.b : record.spec.a;
+            const otherPool = state.phase === "ban" ? await read("admin", code, "pools/" + record.spec.poolRound + "/" + other) || [] : [];
+            action = Core.choices(record.spec, record, pid, pool, otherPool);
+        }
+        return { code, pid, meta, assignment, poolRound, pool, drawn: !!drawn?.[poolRound]?.[pid], room, record, state, action, adminView: true };
     }
     async function create(input, heroes) {
         await checkRules();
@@ -669,8 +704,8 @@
         const players = { ...b.meta.players, [pid]: { ...p, generation: String(Number(p.generation) + 1) } };
         const { changes } = bumpMeta(b, { players }), base = path(b.code), uid = b.members?.[pid];
         changes[base + "/members/" + pid] = null;
+        changes[base + "/pinReady/" + pid] = null;
         if (uid) changes[base + "/uids/" + uid] = null;
-        for (const round of Object.keys(b.drawn || {})) changes[base + "/drawn/" + round + "/" + pid] = null;
         await update("admin", changes);
     }
     async function rename(raw, pid, name) {
@@ -855,7 +890,7 @@
         }
         if (options.admin) listen(ref(role, code), changed);
         else {
-            for (const sub of ["meta", "members", "drawn"]) listen(ref(role, code, sub), changed);
+            for (const sub of ["meta", "members", "pinReady", "drawn"]) listen(ref(role, code, sub), changed);
             listen(db(role).ref("tournamentLiveV2/" + code), changed);
             if (options.pid) listen(ref(role, code, "assignments/" + options.pid), changed);
             if (options.room && options.pid) {
@@ -883,7 +918,7 @@
         return () => { index.off("value", onIndex); listeners.forEach(off => off()); };
     }
     root.TournamentFirebase = { configureMaps, cleanCode, checkRules, adminLogin, adminUser, playerLogin, playerIdentity,
-        deviceLogin, resumePlayer, forgetActive, rememberPlayer, findRoomCode, watch, watchLive, create, read, autoPair, prepareArena, setRoomCode,
+        pinCredential, pinStatus, adminPlayerView, resumePlayer, forgetActive, rememberPlayer, findRoomCode, watch, watchLive, create, read, autoPair, prepareArena, setRoomCode,
         bundle, summary, pair, start, startRound, setExecution, setSwissRounds, resolveMatches, setSemifinalFormat, setPlayoffHeroMode, semifinalView, chooseSemifinal, completeSemifinalDraft, downloadHistory, finish, status, destroy, resetPassword, rename, republish, correctPairs, correctResult,
         syncLive: async raw => { const b = await bundle(raw); await update("admin", { ["tournamentLiveV2/" + b.code]: liveSnapshot(b.meta, b.schedule, b.matches || {}) }); },
         openPlayer, playerAction, draw,
