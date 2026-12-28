@@ -2,14 +2,14 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const PlayerStatsGames = require("./player-stats.js");
+const PlayerStatsGames = require("../assets/js/player-stats.js");
 
 // Executa as funções reais do perfil, que também são usadas no navegador.
-const app = fs.readFileSync(path.join(__dirname, "app.js"), "utf8");
+const app = fs.readFileSync(path.join(__dirname, "../assets/js/app.js"), "utf8");
 const start = app.indexOf("function normalizePlayerProfileName(");
 const end = app.indexOf("function createPlayerProfilePanel(", start);
 assert.ok(start >= 0 && end > start, "Funções do perfil não encontradas");
-const getProfile = new Function("PlayerStatsGames", "allPostsData",
+const getProfile = new Function("PlayerStatsGames", "allPostsData", "playerIdentityCompare",
     app.slice(start, end) + "\nreturn getPlayerProfileData;");
 
 function series(rounds, score, firstWon = true) {
@@ -24,7 +24,7 @@ function series(rounds, score, firstWon = true) {
     };
 }
 function profile(posts, name = "Ana") {
-    return getProfile(PlayerStatsGames, posts)(name);
+    return getProfile(PlayerStatsGames, posts, v => String(v || "").trim().toLowerCase())(name);
 }
 function hero(data, name) {
     return data.characters.find(row => row.name === name);

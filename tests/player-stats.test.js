@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { expand } = require("./player-stats.js");
+const { expand } = require("../assets/js/player-stats.js");
 
 function series(winners, score = "2 x 0") {
     return {

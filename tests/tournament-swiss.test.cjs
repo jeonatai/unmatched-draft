@@ -1,8 +1,8 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const C = require("./tournament-core.js");
-const S = require("./tournament-simulator.js");
+const C = require("../assets/js/tournament-core.js");
+const S = require("../assets/js/tournament-simulator.js");
 const heroes = Array.from({ length: 100 }, (_, i) => "Herói " + i);
 const input = (extra = {}) => ({ title: "Copa suíça", date: 1000, names: Array.from({ length: 11 }, (_, i) => "NPC " + i),
     mode: "single", poolSize: 2, ban: false, elimination: "swiss", swissRounds: 6, heroMode: "round", excluded: [], ...extra });
@@ -99,7 +99,7 @@ test("rótulos de semifinais, final e terceiro lugar", () => {
 });
 
 test("contador inclui salas e torneios abertos", () => {
-    const { countOpenRooms } = require("./live-rooms.js");
+    const { countOpenRooms } = require("../assets/js/live-rooms.js");
     assert.equal(countOpenRooms({ a: { phase: "playing" }, b: { phase: "post-game" }, c: { phase: "waiting" } },
         { x: { status: "running" }, y: { status: "cancelled" }, z: { status: "setup" } }), 4);
 });

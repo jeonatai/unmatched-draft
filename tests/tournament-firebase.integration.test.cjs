@@ -4,7 +4,7 @@
 const { test, before, after, beforeEach } = require("node:test");
 const fs = require("node:fs");
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require("@firebase/rules-unit-testing");
-const merge = require("./tournament-rules-merge.js");
+const merge = require("../firebase/tournament-rules-merge.js");
 let env;
 const code = "abcdef23", base = "tournamentsV2/" + code;
 const email = pid => pid + ".1." + code + "@tournament.unmatched.example";
@@ -25,7 +25,7 @@ const db = (uid, mail) => env.authenticatedContext(uid, { email: mail || email(u
 const get = (d, p) => d.ref(p).once("value");
 const set = (d, p, v) => d.ref(p).set(v);
 before(async () => {
-    const fragment = JSON.parse(fs.readFileSync(__dirname + "/firebase-tournament-rules.fragment.json", "utf8"));
+    const fragment = JSON.parse(fs.readFileSync(__dirname + "/../firebase/firebase-tournament-rules.fragment.json", "utf8"));
     const rules = merge.merge({ rules: { ".read": true, ".write": true } }, fragment, merge.legacy);
     env = await initializeTestEnvironment({ projectId: "demo-tournament",
         database: { rules: JSON.stringify(rules) } });

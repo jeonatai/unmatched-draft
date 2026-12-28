@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const script = fs.readFileSync(path.join(__dirname, "changelog.js"), "utf8");
+const script = fs.readFileSync(path.join(__dirname, "../assets/js/changelog.js"), "utf8");
 
 function page(seen = null, homeVisible = true) {
     let document;
@@ -43,12 +43,12 @@ test("abertura automática mostra somente a versão atual", () => {
     const badges = overlay.descendants().filter(c => c.className === "cl-badge");
     assert.deepEqual(badges.map(c => c.textContent), ["V0.9.9.5"]);
     descendants(overlay, "button")[0].fire("click");
-    assert.equal(p.storage.value, "V0.9.9.5#3");
+    assert.equal(p.storage.value, "V0.9.9.5#4");
     assert.equal(p.document.getElementById("changelog-overlay"), undefined);
 });
 
 test("botão Novidades abre todas as versões e permite voltar ao botão", () => {
-    const p = page("V0.9.9.5#3");
+    const p = page("V0.9.9.5#4");
     assert.equal(p.document.getElementById("changelog-overlay"), undefined);
     const link = descendants(p.home, "button")[0];
     link.focus(); link.fire("click");

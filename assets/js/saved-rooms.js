@@ -1,9 +1,9 @@
 /* Códigos de retomada e partidas rápidas compartilhadas. */
 (function (root, factory) {
-    const api = factory();
+    const api = factory(typeof module === "object" && module.exports ? require("./hero-draw.js") : root.HeroDraw);
     if (typeof module === "object" && module.exports) module.exports = api;
     else root.SavedRooms = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (HeroDraw) {
     "use strict";
     const fail = message => { throw Error(message); };
     const normalize = value => String(value || "").trim().toUpperCase();
@@ -74,7 +74,11 @@
         const quickState = clone(state); quickState.timer = paused(quickState.timer, now);
         const room = { mode: "quick-saved", phase: "quick-combat", savedCode: code, savedAt: now, createdAt: now,
             quickSessionId: session, playerNames: quickState.players.map(p => p.name), quickState };
-        const result = await db.ref("rooms/" + code).transaction(current => current == null ? room : undefined);
+        const result = await HeroDraw.changeRoom(db, code, (current, blocked) => {
+            if (current != null) return;
+            HeroDraw.assertFreeHeroes(quickState.players.map(p => p.hero?.nome), blocked);
+            return room;
+        });
         if (!result.committed) fail("Esse código já está em uso. Escolha outro.");
         return code;
     }

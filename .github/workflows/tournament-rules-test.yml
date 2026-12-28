@@ -4,24 +4,10 @@ on:
   push:
     branches: [main, codex-tournament-check-0993, 'codex-site-enhancements-*']
     paths:
-      - 'tournament-*.js'
-      - 'tournament-*.cjs'
-      - 'saved-rooms*'
-      - 'player-identity.js'
-      - 'player-stats.js'
-      - 'hero-draw.js'
-      - 'site-enhancements.test.cjs'
-      - 'site-enhancements.css'
-      - 'index.html'
-      - 'hero-catalog.js'
-      - 'tournament-match.html'
-      - 'tournament-match.css'
-      - 'tournament-summary.html'
-      - 'app.js'
-      - 'live-rooms.js'
-      - 'tournaments.js'
-      - 'firebase-tournament-rules.fragment.json'
-      - 'firebase.tournament.test.json'
+      - 'assets/**'
+      - 'tests/**'
+      - 'firebase/**'
+      - '*.html'
       - '.github/workflows/tournament-rules-test.yml'
   workflow_dispatch:
 
@@ -48,7 +34,7 @@ jobs:
       - name: Install test tools
         run: npm install --no-save firebase-tools@13.35.1 firebase@10.14.1 @firebase/rules-unit-testing@3.0.3
       - name: Test tournament logic and rule generation
-        run: node --test tournament-match.test.cjs tournament-core.test.cjs tournament-swiss.test.cjs tournament-rhythm.test.cjs tournament-ui.test.cjs tournament-rules.test.cjs saved-rooms.test.cjs changelog.test.js site-enhancements.test.cjs
+        run: node --test tests/*.test.js tests/series-results.test.cjs tests/site-enhancements.test.cjs tests/saved-rooms.test.cjs tests/tournament-{core,match,swiss,rhythm,ui,rules}.test.cjs
       - name: Test rules and tournament service in Firebase emulators
         timeout-minutes: 4
-        run: npx firebase emulators:exec --config firebase.tournament.test.json --only database,auth --project demo-tournament "timeout 140s node --test --test-force-exit --test-concurrency=1 tournament-firebase.integration.test.cjs tournament-service.integration.test.cjs"
+        run: npx firebase emulators:exec --config firebase/firebase.tournament.test.json --only database,auth --project demo-tournament "timeout 140s node --test --test-force-exit --test-concurrency=1 tests/tournament-firebase.integration.test.cjs tests/tournament-service.integration.test.cjs"

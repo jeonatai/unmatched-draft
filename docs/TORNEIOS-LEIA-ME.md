@@ -5,14 +5,14 @@ Os torneios usam Firebase Authentication e Realtime Database. Não é necessári
 
 ## Configuração inicial
 
-1. Abra o Console Firebase do projeto usado em firebase-config.js.
+1. Abra o Console Firebase do projeto usado em assets/js/firebase-config.js.
 2. Em Authentication → Sign-in method, ative **E-mail/senha**.
 3. Em Authentication → Users, adicione a conta que será administradora. Escolha uma senha forte e copie o UID dessa conta.
 4. Em Realtime Database → Dados, crie o caminho tournamentAdminsV2/UID, substituindo UID pelo identificador copiado. O valor deve ser o booleano true.
 5. Em Realtime Database → Regras, copie e guarde as regras atuais. Abra tournament-setup.html pelo site publicado, cole as regras e confira a lista de pastas antigas. Acrescente as que existirem no seu banco e estiverem faltando.
 6. Clique em Gerar regras, copie o resultado para o editor do Firebase e revise antes de publicar. Preserve a cópia anterior. Se a página apontar regras conflitantes, revise-as no Console antes de continuar.
 
-O arquivo firebase-tournament-rules.fragment.json contém somente as regras novas. Publicá-lo sozinho substituiria as regras antigas do site. A página de configuração mescla as regras e mantém o texto preenchido no navegador.
+O arquivo firebase/firebase-tournament-rules.fragment.json contém somente as regras novas. Publicá-lo sozinho substituiria as regras antigas do site. A página de configuração mescla as regras e mantém o texto preenchido no navegador.
 
 Para atualizar um torneio já configurado, repita os passos 5 e 6 com as regras atuais. A página reconhece a instalação anterior e atualiza a área de torneios quando as demais regras de torneio correspondem ao modelo. Regras personalizadas exigem revisão manual.
 
@@ -68,6 +68,6 @@ Os resultados são informados pelos próprios jogadores. Para um grupo de confia
 
 Com Node.js instalado, salve as regras atuais em regras-atuais.json e execute:
 
-    node merge-tournament-rules.cjs regras-atuais.json regras-unificadas.json --legacy-open=rooms,roomPresence,posts,heroStats,heroStatsBackup,migrations,nameClaims,cafePicks,teamPicks,playerRankingHidden
+    node firebase/merge-tournament-rules.cjs regras-atuais.json regras-unificadas.json --legacy-open=rooms,roomPresence,posts,heroStats,heroStatsBackup,migrations,nameClaims,cafePicks,teamPicks,playerRankingHidden
 
 Ajuste a lista às pastas reais do banco e publique o conteúdo do arquivo gerado em Realtime Database → Regras após revisar. O comando não se conecta ao Firebase.

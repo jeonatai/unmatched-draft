@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const U = require("./tournament-match-utils.js");
+const U = require("../assets/js/tournament-match-utils.js");
 
 test("links de confronto preservam o caminho do GitHub Pages e normalizam códigos", () => {
     const url = new URL(U.matchUrl("ABCD2345", "CaRLoS", "https://example.github.io/unmatched-draft/index.html?old=1#home"));
@@ -39,17 +39,17 @@ test("cronômetro aceita partidas com mais de uma hora", () => {
 });
 
 test("página de combate carrega o catálogo e não usa uma janela modal", () => {
-    const html = fs.readFileSync(__dirname + "/tournament-match.html", "utf8");
+    const html = fs.readFileSync(__dirname + "/../tournament-match.html", "utf8");
     assert(!html.includes("<dialog"));
     assert(html.indexOf("hero-catalog.js") < html.indexOf("tournament-match.js"));
     assert(html.includes("tournament-match-utils.js"));
-    const index = fs.readFileSync(__dirname + "/index.html", "utf8");
-    assert(index.indexOf("hero-catalog.js") < index.indexOf('src="app.js'));
-    assert(index.indexOf("tournament-match-utils.js") < index.indexOf('src="tournaments.js'));
+    const index = fs.readFileSync(__dirname + "/../index.html", "utf8");
+    assert(index.indexOf("hero-catalog.js") < index.indexOf('src="assets/js/app.js'));
+    assert(index.indexOf("tournament-match-utils.js") < index.indexOf('src="assets/js/tournaments.js'));
 });
 
 const vm = require("node:vm");
-const script = fs.readFileSync(__dirname + "/tournament-match.js", "utf8");
+const script = fs.readFileSync(__dirname + "/../assets/js/tournament-match.js", "utf8");
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 function matchPage(initial, admin = false) {
