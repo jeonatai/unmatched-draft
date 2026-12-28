@@ -5,13 +5,18 @@ const clone = x => x == null ? null : JSON.parse(JSON.stringify(x));
 class MemoryDb {
     constructor(entries = {}) { this.data = new Map(Object.entries(entries)); }
     ref(path) {
-        const db = this, snapshot = () => ({ val: () => clone(db.data.get(path)) });
+        const db = this;
+        const value = () => path === "rooms" ? Object.fromEntries([...db.data.entries()].filter(([k]) => k.startsWith("rooms/")).map(([k,v]) => [k.slice(6), clone(v)])) : clone(db.data.get(path));
+        const snapshot = () => ({ val: () => value() });
         return {
             get: async () => snapshot(),
             transaction: async fn => {
-                const next = fn(clone(db.data.get(path)));
+                const next = fn(value());
                 if (next === undefined) return { committed: false, snapshot: snapshot() };
-                if (next === null) db.data.delete(path); else db.data.set(path, clone(next));
+                if (path === "rooms") {
+                    [...db.data.keys()].filter(k => k.startsWith("rooms/")).forEach(k => db.data.delete(k));
+                    Object.entries(next || {}).forEach(([k,v]) => db.data.set("rooms/" + k, clone(v)));
+                } else if (next === null) db.data.delete(path); else db.data.set(path, clone(next));
                 return { committed: true, snapshot: snapshot() };
             }
         };
@@ -66,4 +71,14 @@ test("equipes compartilhadas mantêm a próxima partida e seus resultados", asyn
     await R.createQuick(db, "TEAM01", state, "team", 100);
     const room = (await db.ref("rooms/TEAM01").get()).val(), next = R.quickOutcome(room, 0, 2, 200);
     assert.equal(next.quickState.teams[1].wins, 1); assert.equal(next.quickEvents[0].participants.filter(p => p.won).length, 2);
+});
+
+test("partida rápida salva não ocupa personagens de outra sala; término libera a reserva", async () => {
+    const state = { players: [{ name: "A", hero: { nome: "H1" } }, { name: "B", hero: { nome: "H2" } }], timer: { paused: true } };
+    const db = new MemoryDb({ "rooms/ACTIVE": { phase: "single-pick", p1Cards: [{ nome: "H1" }] } });
+    await assert.rejects(R.createQuick(db, "QUICK1", state, "s"), /já estão em uso/);
+    assert.equal(await db.ref("rooms/QUICK1").get().then(s => s.val()), null);
+    await db.ref("rooms/ACTIVE").transaction(r => ({ ...r, phase: "post-game" }));
+    const results = await Promise.allSettled([R.createQuick(db, "QUICK1", state, "s"), R.createQuick(db, "QUICK2", state, "t")]);
+    assert.equal(results.filter(x => x.status === "fulfilled").length, 1);
 });

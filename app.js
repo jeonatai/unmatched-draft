@@ -229,60 +229,29 @@ function secureRandomFloat() {
 // ============================================================
 // HERÓIS EM USO EM OUTRAS SALAS ABERTAS
 // ============================================================
-// Antes de sortear heróis para uma sala nova, olha as outras salas ainda
-// em andamento (não finalizadas, criadas nas últimas horas) e evita
-// sortear heróis que já estão sendo usados nelas — assim, se tiver mais
-// de uma sala rolando ao mesmo tempo (ex: um evento com várias mesas),
-// dificilmente vai repetir o mesmo personagem em mesas diferentes.
-const ACTIVE_ROOM_WINDOW_MS = 6 * 60 * 60 * 1000; // salas de até 6h atrás contam como "em andamento"
-
+// Salas abertas mantêm suas reservas enquanto não forem finalizadas ou removidas.
 async function getActiveRoomHeroNames() {
     const snap = await db.ref('rooms').once('value');
     return HeroDraw.activeHeroes(snap.val(), roomRef?.key || null);
 }
 
-// Motor de sorteio ÚNICO, usado por todos os modos (combate único, melhor
-// de 3, equipe, sorteio rápido, revanche, café com leite e re-sorteio).
-//   count          -> quantos heróis sortear (sempre únicos entre si)
-//   excludeNames   -> preferência: evita esses heróis (ex: já em uso em outras
-//                     salas ou que acabaram de sair), mas só se sobrar gente
-//                     suficiente depois de tirá-los
-//   mandatoryNames -> obrigatório: esses heróis NUNCA podem sair (ex: já
-//                     escolhidos manualmente por um jogador café com leite)
-// Todos os heróis elegíveis têm a mesma chance. O histórico local não altera
-// as probabilidades: ele era diferente em cada dispositivo e podia reduzir
-// demais o conjunto disponível. Todo o aleatório usa o gerador seguro.
-//   poolNames      -> (opcional) só sorteia entre esses heróis; é a lista das
-//                     CAIXAS escolhidas na criação da sala. null = todos.
+// Exclusões obrigatórias nunca voltam ao conjunto elegível. Exclusões de revanche
+// também são respeitadas se possível, sem relaxar a reserva de outras salas.
 function drawUniqueHeroes(count, excludeNames, mandatoryNames, poolNames) {
-    const mandatory = new Set(mandatoryNames || []);
-    const allowed = poolNames && poolNames.length ? new Set(poolNames) : null;
-    const available = PERSONAGENS.filter(p => !mandatory.has(p.nome) && (!allowed || allowed.has(p.nome)));
-
-    let basePool = available;
-    if (excludeNames && excludeNames.length > 0) {
-        const soft = new Set(excludeNames);
-        const filtered = available.filter(p => !soft.has(p.nome));
-        if (filtered.length >= count) basePool = filtered;
+    const strict = [...(mandatoryNames || []), ...(excludeNames || [])];
+    try { return HeroDraw.drawNumbered(PERSONAGENS, count, strict, poolNames, secureRandomInt); }
+    catch (error) {
+        if (!excludeNames?.length) throw error;
+        return HeroDraw.drawNumbered(PERSONAGENS, count, mandatoryNames, poolNames, secureRandomInt);
     }
-
-    const n = Math.min(count, basePool.length);
-    // Fisher–Yates uniforme; a ordem do array não favorece p1 nem p2.
-    return shuffleArray(basePool).slice(0, n);
-}
-
-// Versão que já consulta as outras salas abertas antes de sortear.
-async function drawHeroes(count, extraExclude, mandatoryNames, poolNames) {
-    const otherRoomHeroes = await getActiveRoomHeroNames();
-    return drawUniqueHeroes(count, [...otherRoomHeroes, ...(extraExclude || [])], mandatoryNames, poolNames);
 }
 
 // Monta as atualizações de "distribuição de heróis" de uma sala 1v1
 // (combate único ou melhor de 3). Usada na entrada do 2º jogador e na
 // revanche — assim as duas situações sempre seguem exatamente o mesmo fluxo
 // (inclusive o Café com Leite).
-async function buildDealUpdates(data) {
-    const updates = {};
+function buildDealUpdates(data, blocked) {
+    const updates = { roll: null, cafePicks: null, cafeResolving: null };
     const cafeFlags = data.cafeComLeite || {};
     const hasCafe = Object.values(cafeFlags).some(Boolean);
 
@@ -293,7 +262,7 @@ async function buildDealUpdates(data) {
             updates.cafePicks = null;
             updates.cafeResolving = null;
         } else {
-            Object.assign(updates, await startRoomRoll(data, 'single', [1, 1, 2, 2], 'single-pick'));
+            Object.assign(updates, startRoomRoll(data, 'single', [1, 1, 2, 2], 'single-pick', blocked));
         }
     } else if (data.mode === 'bestof3') {
         Object.assign(updates, buildBestOf3State());
@@ -302,7 +271,7 @@ async function buildDealUpdates(data) {
             updates.cafePicks = null;
             updates.cafeResolving = null;
         } else {
-            Object.assign(updates, await startRoomRoll(data, 'b3', [1, 1, 1, 1, 2, 2, 2, 2], 'phase1-j1-save'));
+            Object.assign(updates, startRoomRoll(data, 'b3', [1, 1, 1, 1, 2, 2, 2, 2], 'phase1-j1-save', blocked));
         }
     }
     return updates;
@@ -311,43 +280,43 @@ async function buildDealUpdates(data) {
 // ============================================================
 // ROLETA DE PERSONAGENS
 // ============================================================
-// Em vez de sortear tudo de uma vez, a sala entra na fase "roll": todos os heróis
-// elegíveis (as caixas escolhidas, sem os que estão em uso em outras salas e
-// sem os já escolhidos à mão pelo "café com leite") passam na caixa de
-// personagens, trocando a cada 0,1 s. Quando o jogador toca em "Parar sorteio",
-// o herói que está na tela é o sorteado. A ordem em que os heróis passam
-// (o "anel") é embaralhada com o gerador seguro, e cada herói já sorteado
-// sai da roleta, então ninguém recebe o mesmo herói.
-const ROLL_STEP_MS = 65;     // troca de herói a cada 0,1 s
-const ROLL_LAND_MS = 450;    // tempo que o herói sorteado fica em destaque
+// O número sorteado é independente da animação; a reserva ocorre antes da
+// revelação, dentro da mesma transação que inicia a partida.
+const ROLL_STEP_MS = 65;
+const ROLL_LAND_MS = 450;
 
 function heroObjectByName(name) {
     return PERSONAGENS.find(p => p.nome === name) || null;
 }
-
-// Anel = lista embaralhada de todos os heróis que podem sair
-function buildRollRing(slotCount, excludeNames, mandatoryNames, poolNames) {
-    const excluded = new Set([...(excludeNames || []), ...(mandatoryNames || [])]);
-    const allowed = Array.isArray(poolNames) ? new Set(poolNames) : null;
-    const pool = PERSONAGENS.filter(p => !excluded.has(p.nome) && (!allowed || allowed.has(p.nome)));
-    return shuffleArray(pool).map(p => p.nome);
+function heroNumberLabel(name) {
+    const hero = heroObjectByName(name);
+    return hero ? '#' + hero.numero + ' · ' + hero.nome : name || '';
 }
 
-// slotRoles: de quem é cada "vaga" de herói, na ordem (ex: [1,1,2,2])
+function buildRollRing(slotCount, excludeNames, mandatoryNames, poolNames) {
+    const excluded = [...(excludeNames || []), ...(mandatoryNames || [])];
+    const pool = HeroDraw.drawNumbered(PERSONAGENS, null, excluded, poolNames, secureRandomInt);
+    return pool.map(p => p.nome);
+}
+
 function makeRoll(kind, slotRoles, next, ring) {
+    if (ring.length < slotRoles.length) throw Error('Não há personagens livres suficientes. Aguarde outra sala terminar ou escolha mais caixas.');
+    const slots = slotRoles.map((role, i) => ({ key: 's' + i, role }));
+    const reserved = Object.fromEntries(slots.map((slot, i) => [slot.key, ring[i]]));
     return {
         id: Date.now().toString(36) + secureRandomInt(1000000).toString(36),
-        kind, next, ring,
-        slots: slotRoles.map((role, i) => ({ key: 's' + i, role }))
+        kind, next, slots, reserved, ring: Object.values(reserved), previewRing: ring
     };
 }
 
-async function startRoomRoll(data, kind, slotRoles, next, opts) {
-    opts = opts || {};
-    const otherRoomHeroes = await getActiveRoomHeroNames();
-    const ring = buildRollRing(slotRoles.length, [...otherRoomHeroes, ...(opts.exclude || [])], opts.mandatory, data.heroPool);
-    if (ring.length < slotRoles.length) throw Error('Não há personagens livres suficientes. Libere outra sala ou escolha mais caixas.');
-    return { phase: 'roll', roll: makeRoll(kind, slotRoles, next, ring) };
+function startRoomRoll(data, kind, slotRoles, next, blocked, opts = {}) {
+    const ring = buildRollRing(slotRoles.length, [...(blocked || []), ...(opts.exclude || [])], opts.mandatory, data.heroPool);
+    const roll = makeRoll(kind, slotRoles, next, ring);
+    // Pré-reserva as cartas também nos campos antigos, para que clientes com
+    // cache da versão anterior reconheçam os heróis ocupados pela sala.
+    const allocation = finalizeRollUpdates({ roll: { ...roll, picks: roll.reserved } });
+    if (data.rouletteEnabled === false) return { ...allocation, roll: null };
+    return { ...allocation, phase: 'roll', roll };
 }
 
 // Quando todas as vagas foram sorteadas: entrega as cartas e segue o fluxo normal
@@ -410,7 +379,7 @@ function showRollHero(name, landed) {
     } else {
         img.style.visibility = 'hidden';
     }
-    rollEl('roll-name').innerText = name || '—';
+    rollEl('roll-name').innerText = name ? heroNumberLabel(name) : '—';
     rollEl('roll-window').classList.toggle('landed', !!landed);
 }
 
@@ -463,7 +432,7 @@ function updateRollScreen(m) {
             chip.appendChild(im);
         }
         const text = document.createElement('span');
-        text.innerText = c.hero ? c.hero : c.label;
+        text.innerText = c.hero ? heroNumberLabel(c.hero) : c.label;
         chip.appendChild(text);
         chips.appendChild(chip);
     });
@@ -496,10 +465,9 @@ function renderRoll() {
     if (rollUi.rollId !== roll.id) {
         stopRollCycle();
         Object.assign(rollUi, {
-            rollId: roll.id, ring: roll.ring || [], busy: false, landing: false, local: null,
+            rollId: roll.id, ring: roll.previewRing || roll.ring || [], busy: false, landing: false, local: null,
             pickFn: pickRoomSlot, refresh: () => { if (gameState && gameState.phase === 'roll') renderRoll(); }
         });
-        preloadRollImages(rollUi.ring);
         showRollHero(null);
     }
 
@@ -542,9 +510,8 @@ async function pickRoomSlot(slotKey) {
     const id = roomRef.key;
     let landed = null, failure = '';
     // A transação compartilhada confere as outras salas no instante da escolha.
-    const result = await db.ref('rooms').transaction(rooms => {
+    const result = await HeroDraw.transactRooms(db, rooms => {
         landed = null; failure = '';
-        if (!rooms) return null;
         const current = rooms[id], roll = current?.roll;
         if (current?.phase !== 'roll' || !roll || roll.picks?.[slotKey]) return;
         const taken = Object.values(roll.picks || {});
@@ -553,11 +520,13 @@ async function pickRoomSlot(slotKey) {
             failure = 'Não há personagens livres suficientes. Aguarde outra sala terminar ou escolha mais caixas.';
             return;
         }
-        const hero = HeroDraw.pick(free, secureRandomInt), next = applyRollPick(current, slotKey, hero);
+        const reserved = roll.reserved?.[slotKey];
+        const hero = reserved && free.includes(reserved) ? reserved : HeroDraw.pick(free, secureRandomInt);
+        const next = applyRollPick(current, slotKey, hero);
         if (!next) return;
         landed = next.hero;
         return { ...rooms, [id]: next.room };
-    }, undefined, false);
+    });
     if (failure) throw Error(failure);
     return result.committed ? landed : null;
 }
@@ -635,7 +604,7 @@ function startLocalRoll(ring, slots, onDone) {
             const blocked = await getActiveRoomHeroNames();
             const free = HeroDraw.available(ring, Object.values(picks), blocked);
             if (free.length < slots.length - Object.keys(picks).length) throw Error('Não há personagens livres suficientes.');
-            const chosen = free.includes(hero) ? hero : HeroDraw.pick(free, secureRandomInt);
+            const chosen = HeroDraw.pick(free, secureRandomInt);
             picks[key] = chosen; rollUi.taken.add(chosen); return chosen;
         },
         refresh: () => renderLocalRoll(),
@@ -807,6 +776,13 @@ function fillCardContent(div, char) {
         img.decoding = 'async';
         div.appendChild(img);
     }
+    const number = heroObjectByName(char.nome)?.numero;
+    if (number != null) {
+        const badge = document.createElement('small');
+        badge.className = 'hero-draw-number'; badge.textContent = '#' + number;
+        badge.title = 'Número fixo no catálogo';
+        div.appendChild(badge);
+    }
     let textSpan = document.createElement('span');
     textSpan.innerText = char.nome;
     if (!char.img) textSpan.style.margin = "auto";
@@ -932,8 +908,15 @@ function openPlayerNameEditor(source, index, currentName) {
             if (source === 'quick') {
                 const player = quickState?.players?.[Number(index)];
                 if (!player) throw new Error('Este jogador não está mais na partida.');
-                player.name = newName;
-                syncSharedQuick(['players']);
+                if (roomRef && gameState?.mode === 'quick-saved') {
+                    const expected = quickState.matchIndex;
+                    const result = await roomRef.transaction(current => {
+                        if (current?.mode !== 'quick-saved' || current.phase !== 'quick-combat' || current.quickState?.matchIndex !== expected) return;
+                        const players = current.quickState.players.map((p, i) => i === Number(index) ? { ...p, name: newName } : p);
+                        return { ...current, playerNames: players.map(p => p.name), quickState: { ...current.quickState, players } };
+                    });
+                    if (!result.committed) throw Error('A partida mudou. Tente novamente.');
+                } else player.name = newName;
                 closePlayerNameEditor(overlay);
                 renderQuickCombat();
                 return;
@@ -1271,7 +1254,7 @@ async function createRoomFromConfig(creatorRole) {
         playerNames,
         cafeComLeite: pendingConfig.cafeComLeite || {},
         heroPool: pendingConfig.heroPool || null,
-        rouletteEnabled: pendingConfig.rouletteEnabled !== false,
+        rouletteEnabled: pendingConfig.rouletteEnabled === true,
         boxIds: pendingConfig.boxIds || null,
         creatorRole: mode === 'team' ? null : myRole,
         player2Joined: false,
@@ -1402,8 +1385,16 @@ async function tryJoinRoom() {
         if (!data.player2Joined) {
             // Vaga livre: entra com o papel que o criador não escolheu.
             const freeRole = (data.creatorRole === 2) ? 1 : 2;
-            const updates = Object.assign({ player2Joined: true }, await buildDealUpdates(data));
-            await roomRef.update(updates);
+            const result = await HeroDraw.changeRoom(db, roomRef.key, (current, blocked) => {
+                if (!current || current.phase !== 'lobby' || current.player2Joined) return;
+                return { ...current, player2Joined: true, ...buildDealUpdates(current, blocked) };
+            });
+            if (!result.committed) {
+                const latest = (await roomRef.get()).val();
+                if (latest?.player2Joined) showRejoinChoice(latest);
+                else showJoinError('A sala foi alterada. Tente entrar novamente.');
+                return;
+            }
             myRole = freeRole;
             localStorage.setItem('unmatched_role_' + roomId, String(freeRole));
             attachRoomListener();
@@ -1414,8 +1405,8 @@ async function tryJoinRoom() {
         // dessa sala (ex: perdeu a conexão, trocou de navegador/app, limpou o cache).
         // Em vez de bloquear, deixa a pessoa dizer quem ela é para retomar a posição.
         showRejoinChoice(data);
-    }).catch(() => {
-        showJoinError('Não foi possível conectar. Verifique sua internet.');
+    }).catch(error => {
+        showJoinError(error.message || 'Não foi possível conectar. Verifique sua internet.');
     });
 }
 
@@ -1554,7 +1545,7 @@ function renderGame() {
 
     // Roleta de personagens (sorteio por toque em "Parar sorteio")
     if (phase !== 'roll') stopRollCycle();
-    if (rollUi.landing && phase !== 'roll') { rollUi.deferred = true; return; }   // deixa o último herói em destaque
+    if ((rollUi.landing || (rollUi.busy && rollUi.rollId && !rollUi.local)) && phase !== 'roll') { rollUi.deferred = true; return; }   // deixa o último herói em destaque
     if (phase === 'roll') {
         renderRoll();
         return;
@@ -1815,14 +1806,12 @@ function renderTeamAssignment() {
 // A transaction garante que só um clique cria a roleta, mesmo com vários jogadores tocando.
 document.getElementById('btn-continue-team')?.addEventListener('click', async () => {
     if (!roomRef || !gameState || gameState.phase !== 'team-assignment') return;
-    let rollStart;
-    try { rollStart = await startRoomRoll(gameState, 'team', [1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4], 'team-ban-j4'); }
-    catch (error) { alert(error.message); return; }
-    roomRef.transaction(current => {
-        if (current === null) return null;
-        if (current.phase !== 'team-assignment') return;
-        return { ...current, ...rollStart };
-    });
+    try {
+        await HeroDraw.changeRoom(db, roomRef.key, (current, blocked) => {
+            if (current?.phase !== 'team-assignment') return;
+            return { ...current, ...startRoomRoll(current, 'team', [1,2,3,4,1,2,3,4,1,2,3,4], 'team-ban-j4', blocked) };
+        });
+    } catch (error) { alert(error.message); }
 });
 
 // ============================================================
@@ -1986,73 +1975,59 @@ function renderCafePick() {
     });
 }
 
-document.getElementById('btn-confirm-cafe-pick')?.addEventListener('click', () => {
+// A escolha manual também reserva o personagem no mesmo nó compartilhado.
+document.getElementById('btn-confirm-cafe-pick')?.addEventListener('click', async () => {
     const required = cafeRequiredCount();
     if (cafeTempSelection.length !== required || !myRole || !roomRef) return;
-    const cafeFlags = gameState.cafeComLeite || {};
-    const cafeRoles = [1, 2].filter(r => cafeFlags[r - 1]);
-    const cafePicks = gameState.cafePicks || {};
-    const currentTurnRole = cafeRoles.find(r => (cafePicks[r] || []).length < required);
-    if (currentTurnRole !== myRole) return; // não é minha vez ainda
-    roomRef.update({ ['cafePicks/' + myRole]: cafeTempSelection }).then(() => {
+    const role = myRole, chosen = cafeTempSelection.slice(), id = roomRef.key;
+    try {
+        await HeroDraw.changeRoom(db, id, (current, blocked) => {
+            if (!current || !['cafe-pick-single','cafe-pick-b3'].includes(current.phase)) return;
+            const isB3 = current.phase === 'cafe-pick-b3', required = isB3 ? 4 : 1;
+            const cafeRoles = [1,2].filter(r => current.cafeComLeite?.[r-1]);
+            const picks = current.cafePicks || {};
+            if (cafeRoles.find(r => (picks[r] || []).length < required) !== role || chosen.length !== required) return;
+            const names = chosen.map(h => h.nome);
+            const previouslyChosen = Object.values(picks).flat().filter(Boolean).map(h => h.nome);
+            HeroDraw.assertFreeHeroes(names, [...blocked, ...previouslyChosen]);
+            if (current.heroPool && names.some(n => !current.heroPool.includes(n))) throw Error('Personagem fora das caixas selecionadas.');
+            const next = { ...current, cafePicks: { ...picks, [role]: chosen } };
+            return completeCafeDeal(next, blocked) || next;
+        });
         cafeTempSelection = [];
-    });
+    } catch (error) {
+        alert(error.message); cafeTempSelection = [];
+        if (gameState && ['cafe-pick-single','cafe-pick-b3'].includes(gameState.phase)) renderCafePick();
+    }
 });
 
-// Sorteia os heróis dos jogadores NÃO marcados como café com leite
-// (excluindo os heróis já escolhidos manualmente, e preferindo evitar os
-// que já estão em uso em outras salas abertas) e segue o fluxo normal
-// do modo. Protegido por transaction pra rodar uma única vez, mesmo com
-// os dois dispositivos percebendo a condição ao mesmo tempo.
-async function finalizeCafePickIfNeeded() {
-    if (!roomRef) return;
-    const otherRoomHeroes = await getActiveRoomHeroNames();
-
-    roomRef.child('cafeResolving').transaction(current => {
-        if (current) return; // já está sendo (ou já foi) resolvido
-        return true;
-    }, (error, committed) => {
-        if (error || !committed) return;
-
-        const isB3 = gameState.phase === 'cafe-pick-b3';
-        const cafeFlags = gameState.cafeComLeite || {};
-        const cafePicks = gameState.cafePicks || {};
-        const cafeRoles = [1, 2].filter(r => cafeFlags[r - 1]);
-        const normalRoles = [1, 2].filter(r => !cafeFlags[r - 1]);
-        const perPlayer = isB3 ? 4 : 2;
-        const needed = normalRoles.length * perPlayer;
-
-        const chosenNames = new Set();
-        cafeRoles.forEach(r => (cafePicks[r] || []).forEach(h => chosenNames.add(h.nome)));
-
-        // Os já escolhidos pelos café com leite nunca podem sair da roleta (obrigatório);
-        // evitar heróis de outras salas é só preferência.
-        const updates = {};
-        const nextPhase = isB3 ? 'phase1-j1-save' : 'single-pick';
-        const slotRoles = normalRoles.flatMap(r => Array(perPlayer).fill(r));
-
-        if (slotRoles.length) {
-            const ring = buildRollRing(needed, otherRoomHeroes, Array.from(chosenNames), gameState.heroPool);
-            updates.phase = 'roll';
-            updates.roll = makeRoll(isB3 ? 'b3' : 'single', slotRoles, nextPhase, ring);
-        } else {
-            updates.phase = nextPhase;   // todos são café com leite: nada para sortear
-        }
-
-        if (isB3) {
-            cafeRoles.forEach(r => {
-                updates['p' + r + 'Cards'] = cafePicks[r] || [];
-            });
-        } else {
-            cafeRoles.forEach(r => {
-                updates['p' + r + 'Pick'] = (cafePicks[r] || [])[0] || null;
-            });
-            updates.p1Pick = updates.hasOwnProperty('p1Pick') ? updates.p1Pick : (gameState.p1Pick || null);
-            updates.p2Pick = updates.hasOwnProperty('p2Pick') ? updates.p2Pick : (gameState.p2Pick || null);
-        }
-
-        roomRef.update(updates);
+function completeCafeDeal(current, blocked) {
+    if (!current || !['cafe-pick-single','cafe-pick-b3'].includes(current.phase)) return;
+    const isB3 = current.phase === 'cafe-pick-b3', flags = current.cafeComLeite || {}, picks = current.cafePicks || {};
+    const cafeRoles = [1,2].filter(r => flags[r-1]), normalRoles = [1,2].filter(r => !flags[r-1]);
+    const required = isB3 ? 4 : 1;
+    if (cafeRoles.some(r => (picks[r] || []).length < required)) return;
+    const chosen = cafeRoles.flatMap(r => picks[r].map(h => h.nome));
+    HeroDraw.assertFreeHeroes(chosen, blocked);
+    const nextPhase = isB3 ? 'phase1-j1-save' : 'single-pick', slotRoles = normalRoles.flatMap(r => Array(isB3 ? 4 : 2).fill(r));
+    const updates = slotRoles.length
+        ? startRoomRoll(current, isB3 ? 'b3' : 'single', slotRoles, nextPhase, blocked, { mandatory: chosen })
+        : { phase: nextPhase, roll: null };
+    cafeRoles.forEach(r => {
+        if (isB3) updates['p' + r + 'Cards'] = picks[r];
+        else updates['p' + r + 'Pick'] = picks[r][0];
     });
+    return { ...current, ...updates, cafeResolving: null };
+}
+
+// Compatibilidade com salas antigas que já confirmaram todas as escolhas.
+let cafeFinalizePending = false;
+async function finalizeCafePickIfNeeded() {
+    if (!roomRef || cafeFinalizePending) return;
+    cafeFinalizePending = true;
+    try { await HeroDraw.changeRoom(db, roomRef.key, completeCafeDeal); }
+    catch (error) { alert(error.message); }
+    finally { cafeFinalizePending = false; }
 }
 
 // ============================================================
@@ -2242,34 +2217,21 @@ document.getElementById('btn-reroll-accept')?.addEventListener('click', async ()
         return;
     }
 
-    const cafeFlags = gameState.cafeComLeite || {};
-    const rerollRoles = [1, 2].filter(r => !cafeFlags[r - 1]);
-    const cafeRoles = [1, 2].filter(r => cafeFlags[r - 1]);
-    const namesOf = r => (gameState['p' + r + 'Cards'] || []).map(c => c.nome);
-
-    const oldNames = rerollRoles.flatMap(namesOf);          // evita repetir o que acabou de sair
-    const cafeNames = cafeRoles.flatMap(namesOf);           // nunca pode sair (já escolhidos à mão)
-    const needed = rerollRoles.length * 4;
-
-    const otherRoomHeroes = await getActiveRoomHeroNames();
-    const ring = buildRollRing(needed, [...otherRoomHeroes, ...oldNames], cafeNames, gameState.heroPool);
-    if (ring.length < needed) {
-        alert('Não há heróis suficientes para re-sortear.');
-        roomRef.child('rerollRequest').update({ status: 'denied' });
-        return;
-    }
-
-    // Os heróis dos jogadores normais voltam para a roleta; o draft recomeça depois dela
-    const updates = {
-        phase: 'roll',
-        roll: makeRoll('b3', rerollRoles.flatMap(r => [r, r, r, r]), 'phase1-j1-save', ring),
-        p1Saved: null, p2Saved: null,
-        p1Banned: null, p2Banned: null,
-        p1Final: null, p2Final: null,
-        rerollRequest: null,
-        rerollCount: (gameState.rerollCount || 0) + 1
-    };
-    roomRef.update(updates);
+    try {
+        await HeroDraw.changeRoom(db, roomRef.key, (current, blocked) => {
+            const req = current?.rerollRequest;
+            if (!req || req.status !== 'pending' || req.by === myRole || !isBestOf3DraftPhase(current.phase)) return;
+            const flags = current.cafeComLeite || {};
+            const rerollRoles = [1,2].filter(r => !flags[r-1]), cafeRoles = [1,2].filter(r => flags[r-1]);
+            const namesOf = r => (current['p' + r + 'Cards'] || []).map(c => c.nome);
+            const oldNames = rerollRoles.flatMap(namesOf), cafeNames = cafeRoles.flatMap(namesOf);
+            if (!rerollRoles.length) return;
+            const deal = startRoomRoll(current, 'b3', rerollRoles.flatMap(r => [r,r,r,r]), 'phase1-j1-save', blocked,
+                { exclude: oldNames, mandatory: cafeNames });
+            return { ...current, ...deal, p1Saved: null, p2Saved: null, p1Banned: null, p2Banned: null,
+                p1Final: null, p2Final: null, rerollRequest: null, rerollCount: (current.rerollCount || 0) + 1 };
+        });
+    } catch (error) { alert(error.message); }
 });
 
 // ============================================================
@@ -4507,7 +4469,7 @@ async function renderHeroStatsResults(heroName) {
     const textWrap = document.createElement('div');
     const nameEl = document.createElement('div');
     nameEl.className = 'hero-stats-summary-name';
-    nameEl.innerText = hero.nome;
+    nameEl.innerText = heroNumberLabel(hero.nome);
     textWrap.appendChild(nameEl);
     const recordEl = document.createElement('div');
     recordEl.className = 'hero-stats-summary-record';
@@ -4783,7 +4745,7 @@ function renderHeroRank() {
     const frag = document.createDocumentFragment();
 
     heroRankRows.forEach(r => {
-        if (q && !r.hero.nome.toLowerCase().includes(q)) return;
+        if (q && !r.hero.nome.toLowerCase().includes(q) && String(r.hero.numero) !== q.replace(/^#/, '')) return;
         const row = document.createElement('div');
         row.className = 'rank-row' + (r.games === 0 ? ' nogames' : (r.rank <= 3 ? ' r' + r.rank : ''));
         row.onclick = () => openHeroFromRank(r.hero.nome);
@@ -4807,7 +4769,7 @@ function renderHeroRank() {
         info.className = 'rank-info';
         const name = document.createElement('div');
         name.className = 'rank-name';
-        name.innerText = r.hero.nome;
+        name.innerText = heroNumberLabel(r.hero.nome);
         const rec = document.createElement('div');
         rec.className = 'rank-record';
         rec.innerText = r.games ? (r.wins + 'V · ' + r.losses + 'D · ' + r.games + (r.games === 1 ? ' jogo' : ' jogos')) : 'sem jogos';
@@ -4967,7 +4929,7 @@ function renderMatchupPickerList() {
     const q = document.getElementById('mu-picker-filter').value.trim().toLowerCase();
     const frag = document.createDocumentFragment();
     PERSONAGENS.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).forEach(p => {
-        if (q && !p.nome.toLowerCase().includes(q)) return;
+        if (q && !p.nome.toLowerCase().includes(q) && String(p.numero) !== q.replace(/^#/, '')) return;
         const row = document.createElement('div');
         row.className = 'rank-row';
         row.onclick = () => {
@@ -4989,7 +4951,7 @@ function renderMatchupPickerList() {
         info.className = 'rank-info';
         const name = document.createElement('div');
         name.className = 'rank-name';
-        name.innerText = p.nome;
+        name.innerText = heroNumberLabel(p.nome);
         info.appendChild(name);
         row.appendChild(info);
         frag.appendChild(row);
@@ -5586,7 +5548,7 @@ function updateBoxSummary(renderChoices = true) {
                 if (check.checked) excludedBoxHeroes.delete(name); else excludedBoxHeroes.add(name);
                 saveExcludedBoxHeroes(); updateBoxSummary(false);
             };
-            label.append(check, document.createTextNode(name)); group.appendChild(label);
+            label.append(check, document.createTextNode(heroNumberLabel(name))); group.appendChild(label);
         });
         list.appendChild(group);
     });
@@ -6644,33 +6606,21 @@ function renderFeed(posts) {
 
 document.getElementById('btn-rematch')?.addEventListener('click', async () => {
     if (!roomRef) return;
-    let updates = { phase: null, winner: null, winnerTeam: null, isDraw: null, matchPosted: false, finalWinnerHero: null, finalLoserHero: null, finalP1Hero: null, finalP2Hero: null, combatTimer: null, startingPlayer: null, combatLogs: [], matchDurationMs: null };
-
-    const otherRoomHeroes = await getActiveRoomHeroNames();
-
-    updates.rerollRequest = null;
-    updates.rerollCount = null;
-    updates.roll = null;
-    updates.postKey = null;
-    updates.finishedAt = null;
-
-    if (gameState.mode === 'single' || gameState.mode === 'bestof3') {
-        Object.assign(updates, await buildDealUpdates(gameState));
-    } else if (gameState.mode === 'team') {
-        const shuffledIndices = shuffleArray([0, 1, 2, 3]);
-        updates.slotAssignments = {
-            1: shuffledIndices[0],
-            2: shuffledIndices[1],
-            3: shuffledIndices[2],
-            4: shuffledIndices[3]
-        };
-        updates.teamPool = null;
-        updates.teamPicks = { 1: null, 2: null, 3: null, 4: null };
-        updates.teamBans = [];
-        updates.phase = 'team-assignment';
-    }
-
-    roomRef.update(updates);
+    try {
+        await HeroDraw.changeRoom(db, roomRef.key, (current, blocked) => {
+            if (!current || current.phase !== 'post-game') return;
+            const updates = { winner: null, winnerTeam: null, isDraw: null, matchPosted: false,
+                finalWinnerHero: null, finalLoserHero: null, finalP1Hero: null, finalP2Hero: null,
+                combatTimer: null, startingPlayer: null, combatLogs: [], matchDurationMs: null, rerollRequest: null,
+                rerollCount: null, roll: null, postKey: null, finishedAt: null, currentMap: null };
+            if (current.mode === 'single' || current.mode === 'bestof3') Object.assign(updates, buildDealUpdates(current, blocked));
+            else if (current.mode === 'team') {
+                const indices = shuffleArray([0,1,2,3]);
+                Object.assign(updates, buildTeamDraftState(), { phase: 'team-assignment', slotAssignments: {1:indices[0],2:indices[1],3:indices[2],4:indices[3]} });
+            } else return;
+            return { ...current, ...updates };
+        });
+    } catch (error) { alert(error.message); }
 });
 
 document.getElementById('btn-close-room')?.addEventListener('click', () => {
@@ -6885,46 +6835,35 @@ function finishQuickDraft(names, format, drawnHeroes) {
 // Resorteia os heróis só do confronto atual do Sorteio Rápido (sem afetar
 // os outros jogadores/partidas), evitando repetir herói de quem não está
 // nesse confronto.
+function quickRerollPlayers(state, blocked, poolNames) {
+    const match = state.matches[state.matchIndex];
+    if (!match) return;
+    const involved = match.type === 'ffa' ? match.players.slice() :
+        [...state.teams[match.teamA].members, ...state.teams[match.teamB].members];
+    const otherNames = state.players.filter((p, i) => !involved.includes(i)).map(p => p.hero?.nome).filter(Boolean);
+    const currentNames = involved.map(i => state.players[i].hero?.nome).filter(Boolean);
+    const heroes = drawUniqueHeroes(involved.length, currentNames, [...otherNames, ...blocked], poolNames);
+    return state.players.map((player, i) => involved.includes(i) ? { ...player, hero: heroes[involved.indexOf(i)] } : player);
+}
+
 async function rerollCurrentQuickMatchHeroes() {
     if (!quickState) return;
-    const match = quickState.matches[quickState.matchIndex];
-    if (!match) return;
-
-    let involvedIndexes = [];
-    if (match.type === 'ffa') {
-        involvedIndexes = match.players.slice();
-    } else {
-        const teamA = quickState.teams[match.teamA];
-        const teamB = quickState.teams[match.teamB];
-        involvedIndexes = [...teamA.members, ...teamB.members];
-    }
-    if (!involvedIndexes.length) return;
-
-    const otherHeroNames = new Set();
-    quickState.players.forEach((p, idx) => {
-        if (!involvedIndexes.includes(idx) && p.hero) otherHeroNames.add(p.hero.nome);
-    });
-
-    // Os heróis que acabaram de sair são evitados (pra não "re-sortear" o
-    // mesmo herói); os de quem não está no confronto são proibidos.
-    const currentNames = involvedIndexes
-        .map(idx => quickState.players[idx].hero && quickState.players[idx].hero.nome)
-        .filter(Boolean);
-    let blocked;
-    try { blocked = await getActiveRoomHeroNames(); }
-    catch (_) { alert('Não foi possível consultar as salas abertas. Tente novamente.'); return; }
-    const pool = drawUniqueHeroes(involvedIndexes.length, currentNames, [...otherHeroNames, ...blocked], quickPool);
-    if (pool.length < involvedIndexes.length) {
-        alert('Não há heróis suficientes disponíveis pra sortear de novo sem repetir.');
-        return;
-    }
-
-    involvedIndexes.forEach((idx, i) => {
-        quickState.players[idx].hero = pool[i];
-    });
-    syncSharedQuick(['players']);
-
-    renderQuickCombat();
+    try {
+        if (roomRef && gameState?.mode === 'quick-saved') {
+            const expected = quickState.matchIndex;
+            const result = await HeroDraw.changeRoom(db, roomRef.key, (current, blocked) => {
+                if (current?.mode !== 'quick-saved' || current.phase !== 'quick-combat' || current.quickState?.matchIndex !== expected) return;
+                const players = quickRerollPlayers(current.quickState, blocked, current.quickState.savedPool);
+                if (!players) return;
+                return { ...current, quickState: { ...current.quickState, players } };
+            });
+            if (!result.committed) alert('A partida mudou. Tente novamente.');
+        } else {
+            const blocked = await getActiveRoomHeroNames();
+            const players = quickRerollPlayers(quickState, blocked, quickPool);
+            if (players) { quickState.players = players; renderQuickCombat(); }
+        }
+    } catch (error) { alert(error.message || 'Não foi possível sortear personagens livres.'); }
 }
 
 document.getElementById('btn-quick-reroll')?.addEventListener('click', rerollCurrentQuickMatchHeroes);
@@ -7391,7 +7330,7 @@ window.addEventListener('DOMContentLoaded', () => {
             return;
         }
         pendingConfig = { mode, playerNames, cafeComLeite, heroPool: boxConfig.heroPool, boxIds: boxConfig.ids,
-            rouletteEnabled: document.getElementById('room-roulette-enabled')?.checked !== false };
+            rouletteEnabled: document.getElementById('room-roulette-enabled')?.checked === true };
 
         if (mode === 'team') {
             createRoomFromConfig();

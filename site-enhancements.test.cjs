@@ -89,3 +89,47 @@ test("troféus seguem nomes associados e não contam duas vezes a mesma pessoa",
     assert.deepEqual(S.awards(posts, n => I.resolve(n, aliases)).get("Ana Silva"), [1, 0, 0]);
 });
 
+test("catálogo tem numeração fixa e sorteio sem reposição por número", () => {
+    const catalog = vm.runInNewContext(fs.readFileSync(__dirname + "/hero-catalog.js", "utf8") + ";PERSONAGENS");
+    assert.deepEqual(Array.from(catalog, x => x.numero), Array.from({ length: 63 }, (_, i) => i + 1));
+    const blocked = [catalog[0].nome, catalog[1].nome];
+    const picked = H.drawNumbered(catalog, 61, blocked, null, n => n - 1);
+    assert.equal(new Set(picked.map(h => h.numero)).size, 61);
+    assert(picked.every(h => !blocked.includes(h.nome)));
+    assert.throws(() => H.drawNumbered(catalog, 62, blocked, null, () => 0), /não há personagens/i);
+    assert.deepEqual(H.drawNumbered(catalog, 1, [], [catalog[10].nome], () => 0).map(h => h.numero), [11]);
+    assert.throws(() => H.drawNumbered(catalog, 1, [catalog[10].nome], [catalog[10].nome], () => 0), /não há personagens/i);
+});
+test("sorteio direto e roleta reservam todas as vagas antes de revelar, sem colisões ou alocação parcial", async () => {
+    const app = fs.readFileSync(__dirname + "/app.js", "utf8");
+    const catalog = vm.runInNewContext(fs.readFileSync(__dirname + "/hero-catalog.js", "utf8") + ";PERSONAGENS");
+    const context = { PERSONAGENS: catalog, HeroDraw: H, secureRandomInt: () => 0 };
+    vm.runInNewContext(app.slice(app.indexOf("function heroObjectByName("), app.indexOf("function applyRollPick(")) + ";this.start = startRoomRoll;", context);
+    const rooms = { A: { phase: "lobby", rouletteEnabled: false }, B: { phase: "lobby", rouletteEnabled: true },
+        C: { phase: "lobby", rouletteEnabled: false } };
+    let queue = Promise.resolve();
+    const db = { ref: () => ({ transaction: fn => {
+        const work = queue.then(() => {
+            const next = fn(structuredClone(rooms));
+            if (next === undefined) return { committed: false };
+            Object.assign(rooms, structuredClone(next)); return { committed: true };
+        });
+        queue = work.catch(() => {}); return work;
+    } }) };
+    const deal = id => H.changeRoom(db, id, (room, blocked) => ({ ...room, ...context.start(room, "single", [1,1,2,2], "single-pick", blocked) }));
+    await Promise.all([deal("A"), deal("B")]);
+    assert.equal(rooms.A.phase, "single-pick");
+    assert.equal(rooms.A.roll, null);
+    assert.equal(rooms.B.phase, "roll");
+    assert.equal(Object.keys(rooms.B.roll.reserved).length, 4);
+    assert.equal(H.activeHeroes(rooms).length, 8);
+    assert.equal(H.activeHeroes(rooms, "B").length, 4);
+    rooms.C.heroPool = [...H.activeHeroes(rooms), catalog.find(h => !H.activeHeroes(rooms).includes(h.nome)).nome];
+    await assert.rejects(deal("C"), /não há personagens/i);
+    assert.equal(rooms.C.phase, "lobby");
+    assert.equal(rooms.C.p1Cards, undefined);
+    rooms.A.phase = "post-game";
+    rooms.C.heroPool = H.activeHeroes({ A: { ...rooms.A, phase: "single-pick" } });
+    await deal("C");
+    assert.equal(rooms.C.phase, "single-pick");
+});

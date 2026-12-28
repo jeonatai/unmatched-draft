@@ -36,3 +36,8 @@
 .summary-page .fight{color:#b9c3d1;font-size:.9rem;padding:.25rem 0}
 @media(max-width:500px){.summary-page{padding:14px}.summary-page .place{flex-basis:25%;padding:.6rem;font-size:.85rem}.summary-podium-inline span{white-space:normal}}
 
+
+/* Identificador fixo, separado do nome usado pelas estatísticas. */
+.hero-draw-number{display:inline-block;align-self:center;max-width:100%;margin:.15rem 0;padding:.12rem .45rem;border-radius:8px;background:#2b2430;border:1px solid #ff6b7c;color:#ffadb7;font-size:.72rem;font-weight:700;line-height:1.2;white-space:nowrap}
+.room-roulette-option input{width:1.2rem;height:1.2rem}
+.room-roulette-option span{min-width:0}
