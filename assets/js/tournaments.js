@@ -132,6 +132,49 @@
         }); });
         content.append(form); email.focus();
     }
+    async function releaseBoxesForm() {
+        screen("releaseBoxes", "Liberar caixas");
+        const catalog = window.CatalogReleases;
+        if (!catalog) { content.append(help("O catálogo não foi carregado. Atualize a página.")); return; }
+        const loading = help("Consultando disponibilidade das caixas…"); content.append(loading);
+        let records;
+        try { records = await F.listCatalogReleases(); }
+        catch (e) {
+            loading.textContent = friendly(e);
+            const link = el("a", "t-secondary", "Configurar regras do Firebase");
+            link.href = "tournament-setup.html"; link.target = "_blank"; link.rel = "noopener";
+            content.append(actions(link, button("Tentar novamente", () => run(releaseBoxesForm))));
+            return;
+        }
+        if (state.screen !== "releaseBoxes") return;
+        window.applyCatalogReleases?.(records);
+        content.replaceChildren(help("A liberação é permanente e sincronizada em todos os aparelhos. Os heróis e mapas entram no catálogo de novas partidas e torneios."));
+        for (const box of catalog.pending) {
+            const current = records[box.id], panel = card();
+            const header = el("div", "t-release-header"), cover = el("img", "t-release-cover");
+            cover.src = box.img; cover.alt = box.nome; cover.loading = "lazy"; cover.referrerPolicy = "no-referrer";
+            const desc = el("div", "t-stack");
+            desc.append(el("h3", "", box.nome), el("span", current ? "t-release-status released" : "t-release-status", current ? "Disponível" : "Indisponível"),
+                help(box.heroes.length + " heróis · " + box.maps.length + " mapas"));
+            header.append(cover, desc); panel.append(header, help(box.herois.join(" · ")));
+            const mapSizes = [["geral", "Somente sorteio geral"], ["grande", "Grande (também em equipe)"], ["pequena", "Pequeno"]];
+            const map1 = select(mapSizes, current?.map1 || "geral"), map2 = select(mapSizes, current?.map2 || "geral");
+            map1.disabled = map2.disabled = !!current;
+            panel.append(field(box.maps[0].nome, map1), field(box.maps[1].nome, map2));
+            if (!current) {
+                panel.append(help("Como o tamanho dos mapas não foi informado, confirme se são grandes para incluí-los no sorteio de equipes."),
+                    actions(button("Liberar " + box.nome, () => run(async () => {
+                        if (!window.confirm("Liberar " + box.nome + " para todos os jogadores?")) return;
+                        const updated = await F.releaseCatalogBox(box.id, map1.value, map2.value);
+                        window.applyCatalogReleases?.(updated);
+                        await releaseBoxesForm();
+                        message(box.nome + " liberada com sucesso.");
+                    }), "")));
+            } else panel.append(help("Liberada em " + dateText(current.releasedAt)));
+            content.append(panel);
+        }
+        content.append(actions(button("Voltar às ferramentas", () => dialog.close())));
+    }
     function placementFields(meta, initial = {}) {
         const opts = [["", "Selecione"], ...Object.entries(meta.players).map(([id, p]) => [id, p.name])];
         const first = select(opts, initial.first || ""), second = select(opts, initial.second || "");
@@ -982,6 +1025,12 @@
     function scheduleLive() {
         clearTimeout(livePoll); livePoll = setTimeout(updateLive, 600);
     }
+    $("btn-go-release-boxes")?.addEventListener("click", () => {
+        // A senha legada abre o painel; Firebase Auth controla a alteração global.
+        if (typeof ensureAdmin !== "function" || !ensureAdmin(true)) return;
+        if (!dialog.open) dialog.showModal();
+        requireAdmin(releaseBoxesForm);
+    });
     $("btn-go-add-tournament")?.addEventListener("click", () => { if (!dialog.open) dialog.showModal(); requireAdmin(manualTournamentForm); });
     $("btn-go-tournament")?.addEventListener("click", () => { if (!dialog.open) dialog.showModal(); menu(); });
     $("t-close")?.addEventListener("click", () => dialog.close());

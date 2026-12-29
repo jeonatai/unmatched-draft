@@ -116,3 +116,27 @@ test("marcação de PIN só pode ser feita pelo participante vinculado e não pe
     assert(!evaluate(check, tree, path, "u0", {uid:"u1",token:{email:"p1.1.abcdef23@tournament.unmatched.example"}},v));
     assert(!evaluate(check, tree, path, "senha123", player, v));
 });
+
+test("atualiza regras antigas com o caminho de caixas sem alterar as outras áreas", () => {
+    const original = merge.merge({ rules: { ".read": true, ".write": true } }, build(), merge.legacy);
+    const prior = structuredClone(original); delete prior.rules.catalogReleasesV1;
+    prior.rules.custom = { ".read": "auth != null" };
+    const merged = merge.merge(prior, build());
+    assert.equal(merged.rules.catalogReleasesV1[".read"], true);
+    assert.deepEqual(merged.rules.custom, prior.rules.custom);
+    assert.deepEqual(merged.rules.tournamentsV2, prior.rules.tournamentsV2);
+    assert.deepEqual(merged.rules.posts, prior.rules.posts);
+    assert(!merge.legacy.includes("catalogReleasesV1"));
+    prior.rules.catalogReleasesV1 = { ".write": true };
+    assert.throws(() => merge.merge(prior, build()));
+});
+test("liberação exige administrador e não permite sobrescrever ou remover", () => {
+    const rule = rules.catalogReleasesV1.$box, tree = fixture(), path = "catalogReleasesV1/lee-vs-ali";
+    const record = { releasedAt: 200, map1: "geral", map2: "grande" }, vars = { $box: "lee-vs-ali" };
+    assert(evaluate(rule[".write"], tree, path, record, { uid: "admin" }, vars));
+    assert(!evaluate(rule[".write"], tree, path, record, { uid: "u0" }, vars));
+    assert(!evaluate(rule[".write"], tree, path, record, null, vars));
+    tree.catalogReleasesV1 = { "lee-vs-ali": record };
+    assert(!evaluate(rule[".write"], tree, path, record, { uid: "admin" }, vars));
+    assert(!evaluate(rule[".write"], tree, path, null, { uid: "admin" }, vars));
+});

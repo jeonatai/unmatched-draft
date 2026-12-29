@@ -4379,8 +4379,8 @@ document.getElementById('btn-hero-matches-back')?.addEventListener('click', () =
 const ADMIN_PASSWORD = 'bolas';
 let adminUnlocked = false;
 
-function ensureAdmin() {
-    if (adminUnlocked) return true;
+function ensureAdmin(force = false) {
+    if (adminUnlocked && !force) return true;
     const pass = window.prompt('Digite a senha do administrador:');
     if (pass === null) return false;
     if (pass !== ADMIN_PASSWORD) { alert('Senha incorreta. Nada foi alterado.'); return false; }
@@ -5094,7 +5094,7 @@ document.getElementById('btn-audit-back')?.addEventListener('click', () => showS
 // ============================================================
 // Ao criar uma sala (ou um Sorteio Rápido) a pessoa toca nas capas das caixas
 // que vai usar. Cada caixa selecionada coloca os personagens dela no sorteio.
-// "Usar todas" = sem restrição (todos os heróis do site). A escolha fica salva
+// "Usar todas" inclui os heróis liberados no momento da seleção. A escolha fica salva
 // neste aparelho e vai junto com a sala (heroPool), então os dois jogadores
 // sorteiam entre os mesmos personagens.
 const BOX_STORAGE_KEY = 'unmatched_selected_boxes';
@@ -5103,7 +5103,32 @@ let excludedBoxHeroes = new Set();
 let boxSelection = new Set();
 let boxNext = 'room';            // o que fazer ao continuar: 'room' | 'quick'
 let boxConfig = { ids: null, heroPool: null };
-let quickPool = null;            // lista de heróis do Sorteio Rápido (null = todos)
+let quickPool = null;            // lista de heróis do Sorteio Rápido (null = legado)
+let catalogReleaseState = {};
+function applyCatalogReleases(raw) {
+    const before = getAllBoxes();
+    const hadAllSelected = boxSelection.size > 0 && before.every(b => boxSelection.has(b.id));
+    catalogReleaseState = CatalogReleases.records(raw);
+    const changed = CatalogReleases.apply(catalogReleaseState, {
+        heroes: PERSONAGENS, boxes: BOXES, maps: MAPAS_TODOS, largeMaps: MAPAS_GRANDES, smallMaps: MAPAS_PEQUENOS
+    });
+    if (!changed) return;
+    heroMatchIndex = null;
+    heroRankRows = null;
+    window.TournamentFirebase?.configureMaps(MAPAS_TODOS);
+    // Se a seleção de caixas estiver aberta, refletem-se liberações ao vivo.
+    if (document.getElementById('screen-box-select')?.style.display === 'block') {
+        const available = getAllBoxes();
+        boxSelection = hadAllSelected ? new Set(available.map(b => b.id)) :
+            new Set([...boxSelection].filter(id => available.some(b => b.id === id)));
+        saveBoxes(); renderBoxGrid(); updateBoxSummary();
+    }
+    if (document.getElementById('screen-hero-rank')?.style.display === 'block') {
+        if (heroStatsCache) { heroRankRows = computeHeroRanking(heroStatsCache); renderHeroRank(); }
+        else goToHeroRank(true);
+    }
+}
+window.applyCatalogReleases = applyCatalogReleases;
 
 // Todas as caixas + "Outros personagens" (heróis do site que não estão em nenhuma caixa)
 function getAllBoxes() {
@@ -5150,12 +5175,17 @@ function renderBoxGrid() {
     const grid = document.getElementById('box-grid');
     grid.innerHTML = '';
     const frag = document.createDocumentFragment();
-    getAllBoxes().forEach(box => {
+    const available = getAllBoxes();
+    const locked = CatalogReleases.locked(catalogReleaseState);
+    [...available, ...locked].forEach(box => {
+        const unavailable = locked.some(b => b.id === box.id);
         const tile = document.createElement('div');
-        tile.className = 'box-tile' + (boxSelection.has(box.id) ? ' selected' : '');
+        tile.className = 'box-tile' + (unavailable ? ' unavailable' : boxSelection.has(box.id) ? ' selected' : '');
         tile.dataset.id = box.id;
         tile.setAttribute('role', 'button');
-        tile.setAttribute('aria-label', box.nome);
+        tile.setAttribute('aria-label', box.nome + (unavailable ? ' — indisponível' : ''));
+        tile.setAttribute('aria-disabled', String(unavailable));
+        tile.tabIndex = unavailable ? -1 : 0;
 
         const addName = () => {
             const label = document.createElement('div');
@@ -5181,6 +5211,14 @@ function renderBoxGrid() {
         count.innerText = box.herois.length;
         tile.appendChild(count);
 
+        if (unavailable) {
+            const badge = document.createElement('span');
+            badge.className = 'box-unavailable-label';
+            badge.textContent = 'Indisponível';
+            tile.appendChild(badge);
+            frag.appendChild(tile);
+            return;
+        }
         const check = document.createElement('span');
         check.className = 'box-check';
         check.innerText = '✓';
@@ -5190,8 +5228,11 @@ function renderBoxGrid() {
             if (boxSelection.has(box.id)) boxSelection.delete(box.id); else boxSelection.add(box.id);
             tile.classList.toggle('selected', boxSelection.has(box.id));
             saveBoxes();
+            tile.setAttribute('aria-pressed', String(boxSelection.has(box.id)));
             updateBoxSummary();
         };
+        tile.setAttribute('aria-pressed', String(boxSelection.has(box.id)));
+        tile.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tile.onclick(); } };
         frag.appendChild(tile);
     });
     grid.appendChild(frag);
@@ -5247,7 +5288,8 @@ function confirmBoxSelection() {
     const all = boxSelection.size === boxes.length;
     const ids = all ? null : Array.from(boxSelection);
     const selected = selectedBoxHeroes();
-    boxConfig = { ids, heroPool: all && selected.length === heroNamesOfBoxes(boxSelection).length ? null : selected };
+    // Congela a lista da sala; futuras liberações não mudam partidas já criadas.
+    boxConfig = { ids, heroPool: selected };
 
     if (boxNext === 'quick') {
         quickPool = boxConfig.heroPool;
@@ -6933,6 +6975,8 @@ window.addEventListener('DOMContentLoaded', () => {
         window.history.replaceState({ appScreen: 'screen-home' }, '', window.location.href);
     }
 
+    // Fonte compartilhada, sem valor local que permita liberar uma caixa só no aparelho.
+    db.ref(CatalogReleases.path).on('value', snap => applyCatalogReleases(snap.val()), () => {});
     document.getElementById('btn-go-create').onclick = () => openBoxSelect('room');
 
     document.getElementById('btn-go-join').onclick = () => showScreen('screen-enter-code');

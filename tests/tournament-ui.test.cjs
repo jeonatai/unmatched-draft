@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs"), vm = require("node:vm");
 const C = require("../assets/js/tournament-core.js"), Sim = require("../assets/js/tournament-simulator.js");
-function page(firebase = {}) {
+function page(firebase = {}, settings = {}) {
     class Element {
         constructor(tag) { this.tag = tag; this.children = []; this.events = {}; this.dataset = {}; this.value = ""; this.textContent = ""; }
         append(...nodes) { for (const n of nodes) this.children.push(n); }
@@ -14,13 +14,13 @@ function page(firebase = {}) {
         showModal() { this.open = true; } close() { this.open = false; this.emit("close"); }
         descendants() { return this.children.flatMap(n => n instanceof Element ? [n, ...n.descendants()] : []); }
     }
-    const ids = Object.fromEntries(["tournament-dialog","t-content","t-title","t-notice","t-close","btn-go-tournament","btn-go-add-tournament"].map(id => [id, new Element(id)]));
+    const ids = Object.fromEntries(["tournament-dialog","t-content","t-title","t-notice","t-close","btn-go-tournament","btn-go-add-tournament","btn-go-release-boxes"].map(id => [id, new Element(id)]));
     const document = { getElementById: id => ids[id] || null, createElement: tag => new Element(tag) };
-    const window = { TournamentCore: C, TournamentSimulation: Sim, TournamentMatchUtils: require("../assets/js/tournament-match-utils.js"), TournamentFirebase: { adminUser: async () => ({ uid: "admin" }), ...firebase }, confirm: () => true };
+    const window = { TournamentCore: C, CatalogReleases: require("../assets/js/catalog-releases.js"), TournamentSimulation: Sim, TournamentMatchUtils: require("../assets/js/tournament-match-utils.js"), TournamentFirebase: { adminUser: async () => ({ uid: "admin" }), ...firebase }, confirm: () => true };
     const location = { search: "", href: "http://localhost/index.html", assigned: "", assign(url) { this.assigned = url; } };
     const context = { window, document, PERSONAGENS: Array.from({ length: 100 }, (_, i) => ({ nome: "Herói " + i, img: "" })),
         setInterval: () => 1, clearInterval() {}, setTimeout: () => 1, clearTimeout() {}, navigator: { onLine: true },
-        location, URL, URLSearchParams };
+        location, URL, URLSearchParams, ensureAdmin: settings.ensureAdmin || (() => true) };
     vm.runInNewContext(fs.readFileSync(__dirname + "/../assets/js/tournaments.js", "utf8"), context);
     const all = () => ids["t-content"].descendants();
     const find = (tag, text) => all().find(n => n.tag === tag && n.textContent === text);
@@ -139,4 +139,27 @@ test("painel continua acessível mesmo quando a conclusão automática do draft 
     assert(p.find("button", "Reparar rodada atual")); p.click("Finalizar manualmente");
     assert.equal(p.title(), "Finalizar manualmente");
     assert(p.find("button", "Confirmar encerramento"));
+});
+
+test("Ferramentas exige senha e permite liberar somente uma caixa de cada vez", async () => {
+    const denied = page({}, { ensureAdmin: () => false });
+    denied.ids["btn-go-release-boxes"].emit("click"); await settle();
+    assert(!denied.ids["tournament-dialog"].open);
+    let records = {}, args, forced;
+    const p = page({
+        listCatalogReleases: async () => records,
+        releaseCatalogBox: async (id, map1, map2) => {
+            args = [id, map1, map2]; records = { ...records, [id]: { releasedAt: 1000, map1, map2 } }; return records;
+        }
+    }, { ensureAdmin: force => { forced = force; return true; } });
+    p.ids["btn-go-release-boxes"].emit("click"); await settle();
+    assert.equal(forced, true); assert.equal(p.title(), "Liberar caixas");
+    assert.equal(p.all().filter(n => n.textContent === "Indisponível").length, 2);
+    const veniceField = p.all().find(n => n.tag === "label" && n.children[0]?.textContent === "Venice");
+    veniceField.children[1].value = "grande";
+    p.click("Liberar Battle of Legends volume 3"); await settle(); await settle();
+    assert.deepEqual(args, ["battle-of-legends-volume-3", "grande", "geral"]);
+    assert.equal(p.all().filter(n => n.textContent === "Disponível").length, 1);
+    assert(p.find("button", "Liberar Lee vs Ali"));
+    assert(!p.find("button", "Liberar Battle of Legends volume 3"));
 });

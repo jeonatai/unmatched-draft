@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Configuração dos torneios</title>
+<title>Configuração de torneios e caixas</title>
 <style>
 body{font:16px system-ui,sans-serif;background:#191b21;color:#f1f2f6;max-width:850px;margin:24px auto;padding:0 16px}
 h1{font-size:1.8rem}p,small{color:#bcc6d4;line-height:1.5}
@@ -15,7 +15,7 @@ textarea{min-height:190px}button,a{color:#fff}button{background:#303947;border:1
 </style>
 </head>
 <body>
-<h1>Configurar torneios no Firebase</h1>
+<h1>Configurar torneios e liberação de caixas no Firebase</h1>
 <p>Esta página prepara as regras no seu navegador. Ela não envia o conteúdo preenchido ao Firebase ou ao GitHub.</p>
 <p class="warn">Faça uma cópia das regras atuais no Console Firebase antes de publicar qualquer alteração. Revise também as pastas antigas e teste o site depois da mudança.</p>
 <ol>
@@ -33,13 +33,13 @@ textarea{min-height:190px}button,a{color:#fff}button{background:#303947;border:1
 <p id="status" role="status"></p>
 <label for="result">Regras unificadas</label>
 <textarea id="result" spellcheck="false"></textarea>
-<p>Depois, ative E-mail/senha em Authentication, crie a conta do administrador e autorize seu UID conforme as instruções em docs/TORNEIOS-LEIA-ME.md.</p>
-<script src="firebase/tournament-rules-merge.js?v=0998"></script>
+<p>A pasta catalogReleasesV1 é exclusivamente para liberação de caixas, com leitura pública e escrita reservada aos administradores autorizados. Não adicione essa pasta à lista de pastas antigas. Depois, ative E-mail/senha em Authentication, crie a conta do administrador e autorize seu UID conforme as instruções em docs/TORNEIOS-LEIA-ME.md.</p>
+<script src="firebase/tournament-rules-merge.js?v=1000"></script>
 <script>
 const $ = id => document.getElementById(id);
 $("legacy").value = TournamentRulesMerge.legacy.join(", ");
 let fragment;
-fetch("firebase/firebase-tournament-rules.fragment.json?v=0998").then(r => { if (!r.ok) throw Error("Falha ao carregar as regras."); return r.json(); })
+fetch("firebase/firebase-tournament-rules.fragment.json?v=1000").then(r => { if (!r.ok) throw Error("Falha ao carregar as regras."); return r.json(); })
     .then(v => { fragment = v; }).catch(e => { $("status").textContent = e.message; });
 $("generate").onclick = () => {
     try {

@@ -15,6 +15,7 @@ global.firebaseConfig = { apiKey: "demo-key", projectId: "demo-tournament",
     authDomain: "demo-tournament.firebaseapp.com", databaseURL: "https://demo-tournament.firebaseio.com" };
 global.TournamentCore = require("../assets/js/tournament-core.js");
 global.TournamentSummaryData = require("../assets/js/tournament-summary-data.js");
+global.CatalogReleases = require("../assets/js/catalog-releases.js");
 const apps = ["tournament-admin-v2", "tournament-player-v2", "tournament-probe-v2"].map(n => {
     const app = firebase.initializeApp(firebaseConfig, n);
     app.auth().useEmulator("http://127.0.0.1:9099", { disableWarnings: true });
@@ -315,4 +316,19 @@ test("registra torneio anterior uma única vez, com histórico e pódio", async 
     assert.equal(post.tournamentSummary.podium[0].name, "Caio");
     assert.equal(post.tournamentSummary.rounds[0].matches[0].winner, "Caio");
     assert.equal((await F.list())[code].status, "finished");
+});
+
+test("o serviço libera uma caixa sem mexer nas demais, valida o tamanho e impede usuários comuns", async () => {
+    await F.adminLogout();
+    await assert.rejects(F.releaseCatalogBox("lee-vs-ali", "geral", "grande"));
+    await F.adminLogin("admin@example.org", "Senha-segura-123");
+    await assert.rejects(F.releaseCatalogBox("lee-vs-ali", "inválido", "geral"));
+    await assert.rejects(F.releaseCatalogBox("outra-caixa", "geral", "grande"));
+    const first = await F.releaseCatalogBox("lee-vs-ali", "geral", "grande");
+    assert.equal(first["lee-vs-ali"].map2, "grande");
+    assert(!first["battle-of-legends-volume-3"]);
+    const same = await F.releaseCatalogBox("lee-vs-ali", "pequena", "pequena");
+    assert.deepEqual(same, first); // Não altera a disponibilidade ou o tamanho gravado.
+    const publicDb = env.unauthenticatedContext().database();
+    assert.equal((await publicDb.ref("catalogReleasesV1/lee-vs-ali/map2").get()).val(), "grande");
 });

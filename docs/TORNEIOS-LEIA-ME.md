@@ -65,3 +65,11 @@ Com Node.js instalado, salve as regras atuais em regras-atuais.json e execute:
     node firebase/merge-tournament-rules.cjs regras-atuais.json regras-unificadas.json --legacy-open=rooms,roomPresence,posts,heroStats,heroStatsBackup,migrations,nameClaims,cafePicks,teamPicks,playerRankingHidden
 
 Ajuste a lista às pastas reais do banco e publique o conteúdo do arquivo gerado em Realtime Database → Regras após revisar. O comando não se conecta ao Firebase.
+
+### Liberação de caixas novas
+
+Em Ferramentas → **Liberar caixas**, o administrador informa a senha do site e, se ainda não estiver autenticado, entra com sua conta Firebase de administrador de torneios. A disponibilidade é compartilhada entre todos os aparelhos em `catalogReleasesV1`. Nessa pasta, visitantes só leem; administradores autorizados podem criar um registro de liberação uma única vez, sem alterar ou apagar liberações já publicadas. A senha legada do site é apenas uma barreira de interface: a proteção real de escrita é o Firebase Authentication e as regras do banco.
+
+Para habilitar a função em instalações existentes, faça backup das regras atuais do Realtime Database e use a página `tournament-setup.html` para mesclá-las com o fragmento atualizado. Publique as regras unificadas pelo Console Firebase. Não inclua `catalogReleasesV1` entre as pastas legadas de escrita pública.
+
+As novas caixas começam indisponíveis por padrão. Ao liberar uma caixa, confirme o tamanho de cada mapa. Mapas sem tamanho confirmado entram apenas no sorteio geral, não nos sorteios que exigem mapas grandes. As novas partidas guardam a lista de heróis selecionados; as listas de torneios e salas já existentes não são reescritas.

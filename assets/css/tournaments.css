@@ -161,3 +161,10 @@ body:has(#tournament-dialog[open]) { overflow: hidden; }
     #live-tournaments-block button.t-live-delete-button { min-height: 44px; width: 44px; }
     #live-tournaments-block .t-card .t-card { padding: 8px; }
 }
+
+.t-release-header { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.t-release-cover { width: 78px; aspect-ratio: 1; object-fit: contain; flex: none; border-radius: 8px; background: #191b21; }
+.t-release-header > div { min-width: 0; }
+.t-release-header h3 { margin: 0; }
+.t-release-status { width: fit-content; padding: 4px 8px; border-radius: 6px; background: #493e27; color: #f1d594; font-size: 12px; font-weight: 700; }
+.t-release-status.released { background: #203b2c; color: #9ce1b2; }

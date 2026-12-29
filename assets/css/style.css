@@ -2320,3 +2320,14 @@ button:focus-visible { outline-color: #ff6b81; }
     .judge-buttons button { min-width: 0; padding-inline: 8px; overflow-wrap: anywhere; }
     .room-code-header { gap: 8px; padding-inline: 10px; }
 }
+
+/* Caixas futuras ficam visíveis, mas não participam da seleção. */
+.box-tile.unavailable { cursor: not-allowed; border-color: #46454b; }
+.box-tile.unavailable:active { transform: none; }
+.box-tile.unavailable img { opacity: .42; filter: grayscale(1); }
+.box-tile.unavailable .box-count { opacity: .65; }
+.box-unavailable-label {
+    position: absolute; left: 5px; right: 5px; bottom: 5px; z-index: 2;
+    border-radius: 5px; padding: 5px 2px; background: #20232b; color: #e4d5b7;
+    font-size: 10px; font-weight: 800; text-align: center; line-height: 1.2;
+}

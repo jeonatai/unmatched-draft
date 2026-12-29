@@ -1,5 +1,24 @@
 {
   "rules": {
+    "catalogReleasesV1": {
+      ".read": true,
+      "$box": {
+        ".write": "(((auth != null && root.child('tournamentAdminsV2').child(auth.uid).val() === true) && $box.matches(/^[a-z0-9-]{2,64}$/)) && !(data.exists()) && newData.exists())",
+        ".validate": "newData.hasChildren(['releasedAt','map1','map2'])",
+        "releasedAt": {
+          ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now && newData.val() >= now - 60000"
+        },
+        "map1": {
+          ".validate": "newData.isString() && newData.val().matches(/^(geral|grande|pequena)$/)"
+        },
+        "map2": {
+          ".validate": "newData.isString() && newData.val().matches(/^(geral|grande|pequena)$/)"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
     "tournamentAdminsV2": {
       "$uid": {
         ".read": "(auth != null && $uid === auth.uid)",

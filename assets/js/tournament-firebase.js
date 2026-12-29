@@ -77,6 +77,33 @@
         try { return (await db("admin").ref("tournamentAdminsV2/" + user.uid).get()).val() === true ? user : null; }
         catch (_) { return null; }
     }
+    async function listCatalogReleases() {
+        const catalog = root.CatalogReleases;
+        Core.assert(catalog, "Catálogo de caixas não carregado.");
+        try { return catalog.records((await db("admin").ref(catalog.path).get()).val()); }
+        catch (e) {
+            if (permission(e)) throw Error("Atualize as regras do Firebase em tournament-setup.html para liberar caixas.");
+            throw e;
+        }
+    }
+    async function releaseCatalogBox(id, map1, map2) {
+        const catalog = root.CatalogReleases;
+        Core.assert(catalog?.box(id) && [map1, map2].every(size => catalog.sizes.includes(size)), "Caixa ou tamanho de mapa inválido.");
+        Core.assert(await adminUser(), "Entre com a conta autorizada de administrador.");
+        await checkRules();
+        const target = db("admin").ref(catalog.path + "/" + id);
+        try {
+            await target.set({ releasedAt: TIMESTAMP(), map1, map2 });
+        } catch (e) {
+            if (permission(e)) {
+                const current = await listCatalogReleases();
+                if (current[id]) return current; // Outro administrador já liberou.
+                throw Error("Não foi possível liberar. Confira a autorização e publique as regras atualizadas do Firebase em tournament-setup.html.");
+            }
+            throw e;
+        }
+        return listCatalogReleases();
+    }
     async function playerLogin(raw, pid, password) {
         await checkRules();
         const code = cleanCode(raw), meta = await read("player", code, "meta"), p = meta?.players?.[pid];
@@ -991,7 +1018,7 @@
         index.on("value", onIndex, failed);
         return () => { index.off("value", onIndex); listeners.forEach(off => off()); };
     }
-    root.TournamentFirebase = { configureMaps, cleanCode, checkRules, adminLogin, adminUser, playerLogin, playerIdentity,
+    root.TournamentFirebase = { configureMaps, cleanCode, checkRules, adminLogin, adminUser, listCatalogReleases, releaseCatalogBox, playerLogin, playerIdentity,
         deviceLogin, resumePlayer, forgetActive, rememberPlayer, findRoomCode, watch, watchLive, create, createManual, read, autoPair, prepareArena, setRoomCode,
         bundle, summary, pair, start, startRound, setExecution, setSwissRounds, resolveMatches, setSemifinalFormat, setPlayoffHeroMode, semifinalView, chooseSemifinal, completeSemifinalDraft, recoverRound, downloadHistory, finish, finishManual, status, destroy, resetPassword, rename, republish, correctPairs, correctResult,
         syncLive: async raw => { const b = await bundle(raw); await update("admin", { ["tournamentLiveV2/" + b.code]: liveSnapshot(b.meta, b.schedule, b.matches || {}) }); },

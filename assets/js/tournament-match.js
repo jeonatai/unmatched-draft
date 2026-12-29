@@ -132,7 +132,7 @@
         if (next.warning) inform(next.warning);
     }
     function heroCard(heroName, player, index, first) {
-        const card = el("div", "fighter-card player-" + (index + 1)), hero = PERSONAGENS.find(h => h.nome === heroName);
+        const card = el("div", "fighter-card player-" + (index + 1)), hero = PERSONAGENS.find(h => h.nome === heroName) || window.CatalogReleases?.findHero(heroName);
         if (hero?.img) {
             const img = el("img", "card-image"); img.src = hero.img; img.alt = heroName; img.decoding = "async";
             img.addEventListener("error", () => img.replaceWith(el("div", "tm-art-fallback", "Arte indisponível")), { once: true });
@@ -261,7 +261,7 @@
             }
             choice.heroes.forEach(h => {
                 const card = btn("", () => { if (!busy) { selectedHero = h; updateSelection(); } }, "card");
-                const hero = PERSONAGENS.find(p => p.nome === h);
+                const hero = PERSONAGENS.find(p => p.nome === h) || window.CatalogReleases?.findHero(h);
                 if (hero?.img) { const img = el("img", "card-image"); img.src = hero.img; img.alt = ""; img.loading = "lazy"; card.append(img); }
                 card.append(el("span", "", h)); cards.set(h, card); grid.append(card);
             });

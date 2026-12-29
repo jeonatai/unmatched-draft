@@ -138,3 +138,20 @@ test("somente o titular vinculado sinaliza que definiu o PIN", async () => {
     await assertSucceeds(set(a, p, "u0"));
     await assertSucceeds(get(env.unauthenticatedContext().database(), base + "/pinReady"));
 });
+
+test("liberação de caixas é pública para leitura e restrita ao administrador na escrita", async () => {
+    const admin = db("admin", "admin@example.org"), player = db("u0"), guest = env.unauthenticatedContext().database();
+    const root = "catalogReleasesV1", path = root + "/lee-vs-ali";
+    const record = { releasedAt: { ".sv": "timestamp" }, map1: "geral", map2: "grande" };
+    await assertSucceeds(get(guest, root));
+    await assertFails(set(player, path, record));
+    await assertFails(set(guest, path, record));
+    await assertFails(set(admin, path, { ...record, map1: "inválido" }));
+    await assertFails(set(admin, path, { ...record, extraneous: true }));
+    await assertSucceeds(set(admin, path, record));
+    const saved = (await get(guest, path)).val();
+    require("node:assert/strict").equal(saved.map2, "grande");
+    await assertFails(set(admin, path, { ...record, map2: "pequena" }));
+    await assertFails(set(admin, path, null));
+    await assertSucceeds(set(admin, root + "/battle-of-legends-volume-3", { ...record, map2: "pequena" }));
+});

@@ -160,6 +160,15 @@ function build() {
             and(eq("newData.val()", lit("-")), noOptions(i))
         ))))));
     return { rules: {
+        catalogReleasesV1: { ".read": true, "$box": {
+            // Apenas a conta autorizada pelo Firebase pode liberar uma caixa globalmente.
+            ".write": immutable(and(admin, "$box.matches(/^[a-z0-9-]{2,64}$/)")),
+            ".validate": "newData.hasChildren(['releasedAt','map1','map2'])",
+            releasedAt: { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now && newData.val() >= now - 60000" },
+            map1: { ".validate": "newData.isString() && newData.val().matches(/^(geral|grande|pequena)$/)" },
+            map2: { ".validate": "newData.isString() && newData.val().matches(/^(geral|grande|pequena)$/)" },
+            "$other": { ".validate": false }
+        } },
         tournamentAdminsV2: { "$uid": { ".read": and(auth, eq("$uid", "auth.uid")), ".write": false } },
         tournamentsV2: { "$code": {
             ".read": owner, ".write": owner,
