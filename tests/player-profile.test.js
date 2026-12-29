@@ -75,3 +75,11 @@ test("placar incompleto não atribui vitória a herói sem resultado conhecido",
     assert.equal(data.characters.reduce((sum, row) => sum + row.plays, 0), 3);
     assert.equal(data.bestCharacter, null);
 });
+
+test("perfil reúne as partidas antigas e novas dos heróis renomeados", () => {
+    const data = profile([
+        {mode:"single",participants:[{name:"Ana",hero:"Barba Negra",won:true},{name:"Bia",hero:"Loki",won:false}]},
+        {mode:"single",participants:[{name:"Ana",hero:"Barba Negra | Cães do Mar",won:false},{name:"Bia",hero:"Loki",won:true}]}
+    ]);
+    assert.deepEqual(hero(data, "Barba Negra | Cães do Mar"), {name:"Barba Negra | Cães do Mar",plays:2,wins:1});
+});

@@ -23,11 +23,12 @@ class MemoryDb {
     }
 }
 test("código personalizado preserva a sala, pausa o tempo e invalida o código anterior", async () => {
-    const db = new MemoryDb({ "rooms/ABC123": { mode: "bestof3", phase: "combat", p1Score: 1,
+    const db = new MemoryDb({ "rooms/ABC123": { mode: "bestof3", phase: "combat", p1Score: 1, mapBoxIds: ["battle-of-legends-volume-3"],
         combatTimer: { accumulatedMs: 500, paused: false, runStartTime: 1000 } } });
     await R.save(db, "ABC123", "copa01", "ABC123", "token", 1500);
     const resolved = await R.resolve(db, "COPA01");
     assert.equal(resolved.canonical, "ABC123"); assert.equal(resolved.room.p1Score, 1);
+    assert.deepEqual(resolved.room.mapBoxIds, ["battle-of-legends-volume-3"]);
     assert.deepEqual(resolved.room.combatTimer, { accumulatedMs: 1000, paused: true, runStartTime: null });
     await assert.rejects(R.resolve(db, "ABC123"), /alterado/);
     await R.save(db, "ABC123", "COPA02", "COPA01", "token2", 2000);
@@ -66,10 +67,12 @@ test("Battle Royale salvo retoma e registra o vencedor uma única vez", async ()
 });
 test("equipes compartilhadas mantêm a próxima partida e seus resultados", async () => {
     const db = new MemoryDb(), players = ["A","B","C","D"].map((name, i) => ({ name, hero: { nome: "H" + i } }));
-    const state = { format: "team", players, teams: [{ members: [0,1], wins: 0 }, { members: [2,3], wins: 0 }],
+    const state = { format: "team", mapBoxIds: ["cobble-fog"], players, teams: [{ members: [0,1], wins: 0 }, { members: [2,3], wins: 0 }],
         matches: [{ type: "team", teamA: 0, teamB: 1 }], matchIndex: 0, timer: { paused: true, accumulatedMs: 12 } };
     await R.createQuick(db, "TEAM01", state, "team", 100);
     const room = (await db.ref("rooms/TEAM01").get()).val(), next = R.quickOutcome(room, 0, 2, 200);
+    assert.deepEqual(room.quickState.mapBoxIds, ["cobble-fog"]);
+    assert.deepEqual(next.quickState.mapBoxIds, ["cobble-fog"]);
     assert.equal(next.quickState.teams[1].wins, 1); assert.equal(next.quickEvents[0].participants.filter(p => p.won).length, 2);
 });
 

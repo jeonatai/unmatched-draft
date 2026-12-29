@@ -1,10 +1,11 @@
 // Converte uma Melhor de 3 em resultados de combate apenas para as estatísticas.
 // O feed original, seus comentários e o placar da série permanecem intactos.
 ;(function (root, factory) {
-    const api = factory();
+    const api = factory(root);
     if (typeof module === "object" && module.exports) module.exports = api;
     else root.PlayerStatsGames = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
+    const canonicalHeroName = name => (typeof module === "object" && module.exports ? require("./catalog-releases.js") : root.CatalogReleases)?.canonicalHeroName(name) ?? name;
     const list = value => Array.isArray(value) ? value : Object.values(value || {});
     const norm = value => String(value || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("pt-BR");
 
@@ -96,6 +97,6 @@
         return games;
     }
 
-    return { expand, combatWinner };
+    return { canonicalHeroName, expand, combatWinner };
 });
 

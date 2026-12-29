@@ -155,7 +155,7 @@ test("Ferramentas exige senha e permite liberar somente uma caixa de cada vez", 
     p.ids["btn-go-release-boxes"].emit("click"); await settle();
     assert.equal(forced, true); assert.equal(p.title(), "Liberar caixas");
     assert.equal(p.all().filter(n => n.textContent === "Indisponível").length, 2);
-    const veniceField = p.all().find(n => n.tag === "label" && n.children[0]?.textContent === "Venice");
+    const veniceField = p.all().find(n => n.tag === "label" && n.children[0]?.textContent === "Veneza");
     veniceField.children[1].value = "grande";
     p.click("Liberar Battle of Legends volume 3"); await settle(); await settle();
     assert.deepEqual(args, ["battle-of-legends-volume-3", "grande", "geral"]);

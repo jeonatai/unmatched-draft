@@ -19,7 +19,10 @@ const MAPAS_GRANDES = [
     { nome: "Soho", img: "maps/grande/soho.webp", tamanho: "grande" },
     { nome: "sunnydale", img: "maps/grande/sunnydale-high.webp", tamanho: "grande" },
     { nome: "The Bronze", img: "maps/grande/the-bronze.webp", tamanho: "grande" },
-    { nome: "Streets of Novigrad", img: "maps/grande/streets-of-novigrad.webp", tamanho: "grande" }
+    { nome: "Streets of Novigrad", img: "maps/grande/streets-of-novigrad.webp", tamanho: "grande" },
+    { nome: "Sanctum Sanctorum", tamanho: "grande" },
+    { nome: "The Raft", tamanho: "grande" },
+    { nome: "Fayrlund Forest", tamanho: "grande" }
 ];
 
 const MAPAS_PEQUENOS = [
@@ -70,20 +73,21 @@ function addRecentMapNames(names) {
 
 // excludeNames: nunca (ex: mapa atual no re-sorteio)
 // avoidNames:   evita se possível (mapas já jogados nesta série/sessão)
-function drawRandomMap(onlyLarge, excludeNames, avoidNames) {
-    const fullPool = onlyLarge ? MAPAS_GRANDES : MAPAS_TODOS;
-
-    let pool = fullPool.filter(m => !(excludeNames || []).includes(m.nome));
-    if (!pool.length) pool = fullPool;
+function drawRandomMap(onlyLarge, excludeNames, avoidNames, boxIds) {
+    const fullPool = CatalogReleases.mapPool(MAPAS_TODOS, boxIds, onlyLarge);
+    const excluded = new Set((excludeNames || []).map(CatalogReleases.canonicalMapName));
+    let pool = fullPool.filter(m => !excluded.has(m.nome));
+    // Não repete o mapa atual nem sai das caixas, inclusive se só existir um mapa.
+    if (!pool.length) return null;
 
     if (avoidNames && avoidNames.length) {
-        const fresh = pool.filter(m => !avoidNames.includes(m.nome));
+        const fresh = pool.filter(m => !avoidNames.map(CatalogReleases.canonicalMapName).includes(m.nome));
         if (fresh.length) pool = fresh;
     }
 
     // Peso: mapa nunca visto = 1; visto agora há pouco ≈ 0,15; volta a subir
     // até ≈ 0,9 quando está para sair da memória.
-    const recent = getRecentMapNames();
+    const recent = getRecentMapNames().map(CatalogReleases.canonicalMapName);
     const weights = pool.map(m => {
         const i = recent.indexOf(m.nome);
         return i === -1 ? 1 : 0.15 + 0.85 * (i / RECENT_MAPS_MAX);
@@ -281,7 +285,7 @@ function buildDealUpdates(data, blocked, rotation) {
 // SORTEIO DIRETO DE PERSONAGENS
 // ============================================================
 function heroObjectByName(name) {
-    return PERSONAGENS.find(p => p.nome === name) || null;
+    return PERSONAGENS.find(p => p.nome === CatalogReleases.canonicalHeroName(name)) || null;
 }
 function heroNumberLabel(name) {
     const hero = heroObjectByName(name);
@@ -308,9 +312,9 @@ function dealRoomHeroes(data, kind, roles, next, blocked, rotation, opts = {}) {
 function completeLegacyDraw(room, blocked, rotation) {
     if (room?.phase !== 'roll' || !room.roll?.slots?.length) return;
     const roll = room.roll, cafe = Object.values(room.cafePicks || {}).flat().filter(Boolean).map(h => h.nome);
-    const allowed = room.heroPool || null, forbidden = new Set([...blocked, ...cafe]);
+    const allowed = room.heroPool?.map(CatalogReleases.canonicalHeroName) || null, forbidden = new Set([...blocked, ...cafe].map(CatalogReleases.canonicalHeroName));
     const heroes = roll.slots.map(slot => {
-        const name = roll.picks?.[slot.key] || roll.reserved?.[slot.key];
+        const name = CatalogReleases.canonicalHeroName(roll.picks?.[slot.key] || roll.reserved?.[slot.key]);
         const h = heroObjectByName(name);
         if (!h || forbidden.has(name) || (allowed && !allowed.includes(name))) return null;
         forbidden.add(name);
@@ -466,6 +470,7 @@ function updateRoomHeader() {
 }
 
 function fillCardContent(div, char) {
+    char = heroObjectByName(char.nome) || char;
     if (char.img) {
         let img = document.createElement('img');
         img.className = 'card-image';
@@ -953,6 +958,7 @@ async function createRoomFromConfig(creatorRole) {
         cafeComLeite: pendingConfig.cafeComLeite || {},
         heroPool: pendingConfig.heroPool || null,
         boxIds: pendingConfig.boxIds || null,
+        mapBoxIds: pendingConfig.mapBoxIds || null,
         creatorRole: mode === 'team' ? null : myRole,
         player2Joined: false,
         nameClaims: {},
@@ -1228,6 +1234,7 @@ function renderGame() {
         quickState = gameState.quickState;
         if (!quickState) return;
         quickPool = quickState.savedPool || null;
+        boxConfig = { ids: quickState.mapBoxIds || null, heroPool: quickPool, mapBoxIds: CatalogReleases.selectionIds(quickState.mapBoxIds, quickPool, getAllBoxes()) };
         publishSavedQuick(gameState);
         if (phase === 'post-game') {
             stopQuickTimer();
@@ -1645,13 +1652,13 @@ function renderCafePick() {
     // Heróis já escolhidos por QUALQUER café com leite (inclusive de uma
     // vez anterior) ficam fora da lista, pra nunca repetir.
     const takenNames = new Set();
-    cafeRoles.forEach(r => (cafePicks[r] || []).forEach(h => takenNames.add(h.nome)));
+    cafeRoles.forEach(r => (cafePicks[r] || []).forEach(h => takenNames.add(CatalogReleases.canonicalHeroName(h.nome))));
 
     gridEl.innerHTML = '';
     confirmBtn.disabled = cafeTempSelection.length !== required;
     if (counterEl) counterEl.innerText = cafeTempSelection.length + ' / ' + required;
 
-    const cafeAllowed = gameState.heroPool && gameState.heroPool.length ? new Set(gameState.heroPool) : null;
+    const cafeAllowed = gameState.heroPool && gameState.heroPool.length ? new Set(gameState.heroPool.map(CatalogReleases.canonicalHeroName)) : null;
     PERSONAGENS.filter(char => !takenNames.has(char.nome) && (!cafeAllowed || cafeAllowed.has(char.nome))).forEach(char => {
         const div = document.createElement('div');
         const isSelected = cafeTempSelection.some(h => h.nome === char.nome);
@@ -1686,7 +1693,7 @@ document.getElementById('btn-confirm-cafe-pick')?.addEventListener('click', asyn
             const names = chosen.map(h => h.nome);
             const previouslyChosen = Object.values(picks).flat().filter(Boolean).map(h => h.nome);
             HeroDraw.assertFreeHeroes(names, [...blocked, ...previouslyChosen]);
-            if (current.heroPool && names.some(n => !current.heroPool.includes(n))) throw Error('Personagem fora das caixas selecionadas.');
+            if (current.heroPool && names.some(n => !current.heroPool.map(CatalogReleases.canonicalHeroName).includes(n))) throw Error('Personagem fora das caixas selecionadas.');
             const next = { ...current, cafePicks: { ...picks, [role]: chosen } };
             return completeCafeDeal(next, blocked, null, rotation) || next;
         });
@@ -2065,7 +2072,7 @@ function currentCombatTurn() {
     return null;
 }
 
-function renderMapDrawSection(ids, onlyLarge, onDraw) {
+function renderMapDrawSection(ids, onlyLarge, onDraw, boxIds) {
     const btn = document.getElementById(ids.btn);
     const resultBox = document.getElementById(ids.result);
     const img = document.getElementById(ids.img);
@@ -2075,21 +2082,32 @@ function renderMapDrawSection(ids, onlyLarge, onDraw) {
 
     const map = ids.getMap();
     const used = ids.getUsed ? ids.getUsed() : [];
+    const eligible = CatalogReleases.mapPool(MAPAS_TODOS, boxIds, onlyLarge);
+    const draw = exclude => {
+        const picked = drawRandomMap(onlyLarge, exclude, used, boxIds);
+        if (picked) onDraw(picked);
+    };
+    btn.disabled = !eligible.length;
+    btn.textContent = eligible.length ? '🗺️ Quer sortear um mapa?' :
+        (onlyLarge ? 'Nenhum mapa para equipes nas caixas escolhidas' : 'Nenhum mapa nas caixas escolhidas');
     if (map) {
         btn.style.display = 'none';
         resultBox.style.display = 'flex';
-        img.src = map.img;
-        img.alt = map.nome;
-        nameEl.innerText = '🗺️ Mapa sorteado: ' + map.nome;
+        if (map.img) { img.src = map.img; img.style.display = ''; }
+        else { img.removeAttribute('src'); img.style.display = 'none'; }
+        img.alt = CatalogReleases.canonicalMapName(map.nome);
+        nameEl.innerText = '🗺️ Mapa sorteado: ' + CatalogReleases.canonicalMapName(map.nome);
         if (rerollBtn) {
             rerollBtn.style.display = 'inline-flex';
-            rerollBtn.onclick = () => onDraw(drawRandomMap(onlyLarge, [map.nome], used));
+            rerollBtn.disabled = !eligible.some(m => m.nome !== CatalogReleases.canonicalMapName(map.nome));
+            rerollBtn.title = rerollBtn.disabled ? 'Não há outro mapa compatível nas caixas escolhidas' : 'Sortear outro mapa';
+            rerollBtn.onclick = () => draw([map.nome]);
         }
     } else {
         btn.style.display = 'inline-block';
         resultBox.style.display = 'none';
         if (rerollBtn) rerollBtn.style.display = 'none';
-        btn.onclick = () => onDraw(drawRandomMap(onlyLarge, null, used));
+        btn.onclick = () => draw(null);
     }
 }
 
@@ -2151,7 +2169,7 @@ function renderRoomMapDraw(onlyLarge) {
         const timerUpdates = firstRoomTimerStartUpdates();
         if (timerUpdates) Object.assign(updates, timerUpdates);
         roomRef.update(updates);
-    });
+    }, CatalogReleases.selectionIds(gameState.mapBoxIds || gameState.boxIds, gameState.heroPool, getAllBoxes()));
 }
 
 // Indicador minúsculo com a posição do herói no Ranking, no canto da imagem
@@ -3217,7 +3235,7 @@ function getPlayerProfileData(playerName) {
     const matches = [];
 
     const recordCharacter = (heroName, won) => {
-        const name = String(heroName || "").trim();
+        const name = PlayerStatsGames.canonicalHeroName(String(heroName || "").trim());
         if (!name || name === "?") return;
         const row = characterStats.get(name) || { name, plays: 0, wins: 0 };
         row.plays++;
@@ -3860,7 +3878,7 @@ function detachFeedListener() {
 // Nomes de heróis podem ter caracteres que o Firebase não aceita em
 // chaves (. # $ [ ] /), então codificamos em base64 seguro pra URL.
 function heroKey(name) {
-    const b64 = btoa(unescape(encodeURIComponent(name)));
+    const b64 = btoa(unescape(encodeURIComponent(CatalogReleases.legacyHeroName(name))));
     return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 }
 
@@ -4116,7 +4134,7 @@ function computeHeroMatchups(heroName) {
 }
 
 async function renderHeroStatsResults(heroName) {
-    const hero = PERSONAGENS.find(p => p.nome.toLowerCase() === heroName.trim().toLowerCase());
+    const hero = PERSONAGENS.find(p => p.nome.toLowerCase() === CatalogReleases.canonicalHeroName(heroName.trim()).toLowerCase());
     const summaryEl = document.getElementById('hero-stats-summary');
     const resultsEl = document.getElementById('hero-stats-results');
     const loadingEl = document.getElementById('hero-stats-loading');
@@ -4774,16 +4792,19 @@ function aggregateHeroStatsFromPosts(posts) {
     const agg = {};
     const logs = {};
     let draws = 0;
-    const ensure = n => agg[n] || (agg[n] = { wins: 0, losses: 0, vs: {} });
+    const ensure = n => { n = CatalogReleases.canonicalHeroName(n); return agg[n] || (agg[n] = { wins: 0, losses: 0, vs: {} }); };
     const bump = (n, f) => { if (n) ensure(n)[f]++; };
     const addLog = (name, post, won, opp, player, oppPlayer, postId) => {
         if (!name) return;
+        name = CatalogReleases.canonicalHeroName(name);
+        opp = CatalogReleases.canonicalHeroName(opp);
         (logs[name] = logs[name] || []).push({
             ts: post.timestamp || 0, won, opp, mode: post.mode,
             player: player || '', oppPlayer: oppPlayer || '', imported: !!post.imported, postId: postId || null
         });
     };
     const bumpVs = (w, l) => {
+        w = CatalogReleases.canonicalHeroName(w); l = CatalogReleases.canonicalHeroName(l);
         if (!w || !l || w === l) return;
         const a = ensure(w), b = ensure(l);
         if (!a.vs[l]) a.vs[l] = { wins: 0, losses: 0 };
@@ -4793,7 +4814,7 @@ function aggregateHeroStatsFromPosts(posts) {
     };
     const combatResult = (c, participants) => {
         if (!c || !c.p1Hero || !c.p2Hero) return null;
-        if (c.p1Hero.includes(',') || c.p2Hero.includes(',') || c.p1Hero.includes(' & ') || c.p2Hero.includes(' & ')) return null;
+        if (c.p1Hero.includes(',') || c.p2Hero.includes(',') || (c.p1Hero.includes(' & ') && !heroObjectByName(c.p1Hero)) || (c.p2Hero.includes(' & ') && !heroObjectByName(c.p2Hero))) return null;
         if (c.p1Hero === c.p2Hero) return null;
         let side = null;
         if (c.winnerName != null && participants[0] && participants[0].name === c.winnerName) side = 1;
@@ -5102,7 +5123,7 @@ const EXCLUDED_HEROES_KEY = 'unmatched_excluded_heroes';
 let excludedBoxHeroes = new Set();
 let boxSelection = new Set();
 let boxNext = 'room';            // o que fazer ao continuar: 'room' | 'quick'
-let boxConfig = { ids: null, heroPool: null };
+let boxConfig = { ids: null, heroPool: null, mapBoxIds: null };
 let quickPool = null;            // lista de heróis do Sorteio Rápido (null = legado)
 let catalogReleaseState = {};
 function applyCatalogReleases(raw) {
@@ -5164,7 +5185,7 @@ function saveBoxes() {
 function openBoxSelect(next) {
     boxNext = next;
     boxSelection = loadSavedBoxes();
-    try { excludedBoxHeroes = new Set(JSON.parse(localStorage.getItem(EXCLUDED_HEROES_KEY) || '[]')); }
+    try { excludedBoxHeroes = new Set(JSON.parse(localStorage.getItem(EXCLUDED_HEROES_KEY) || '[]').map(CatalogReleases.canonicalHeroName)); }
     catch (_) { excludedBoxHeroes = new Set(); }
     renderBoxGrid();
     updateBoxSummary();
@@ -5248,10 +5269,11 @@ function updateBoxSummary(renderChoices = true) {
     const boxes = getAllBoxes(), pool = selectedBoxHeroes();
     const summary = document.getElementById('box-summary'), btn = document.getElementById('btn-box-continue');
     summary.innerText = boxSelection.size
-        ? boxSelection.size + (boxSelection.size === 1 ? ' caixa' : ' caixas') + ' · ' + pool.length + ' personagens no sorteio'
+        ? boxSelection.size + (boxSelection.size === 1 ? ' caixa' : ' caixas') + ' · ' + pool.length + ' personagens · ' + CatalogReleases.mapPool(MAPAS_TODOS, Array.from(boxSelection)).length + ' mapas no sorteio'
         : 'Nenhuma caixa escolhida ainda';
-    btn.disabled = pool.length < 4;
-    btn.innerText = pool.length < 4 && boxSelection.size ? 'Selecione pelo menos 4 personagens' : 'Continuar';
+    const minimum = boxNext === 'quick' ? 2 : 4;
+    btn.disabled = pool.length < minimum;
+    btn.innerText = pool.length < minimum && boxSelection.size ? 'Selecione pelo menos ' + minimum + ' personagens' : 'Continuar';
     document.getElementById('btn-box-all').innerText = boxSelection.size === boxes.length
         ? '↩️ Desmarcar todas' : '✅ Usar todas as caixas';
     document.getElementById('box-heroes-details').style.display = boxSelection.size ? 'block' : 'none';
@@ -5289,7 +5311,7 @@ function confirmBoxSelection() {
     const ids = all ? null : Array.from(boxSelection);
     const selected = selectedBoxHeroes();
     // Congela a lista da sala; futuras liberações não mudam partidas já criadas.
-    boxConfig = { ids, heroPool: selected };
+    boxConfig = { ids, heroPool: selected, mapBoxIds: Array.from(boxSelection) };
 
     if (boxNext === 'quick') {
         quickPool = boxConfig.heroPool;
@@ -5822,7 +5844,7 @@ async function runHeroStatsMigrationV3IfNeeded() {
         function combatResult(c, participants) {
             if (!c || !c.p1Hero || !c.p2Hero) return null;
             if (c.p1Hero.includes(',') || c.p2Hero.includes(',')) return null;
-            if (c.p1Hero.includes(' & ') || c.p2Hero.includes(' & ')) return null;
+            if ((c.p1Hero.includes(' & ') && !heroObjectByName(c.p1Hero)) || (c.p2Hero.includes(' & ') && !heroObjectByName(c.p2Hero))) return null;
             if (c.p1Hero === c.p2Hero) return null;
 
             let side = null;
@@ -5939,7 +5961,7 @@ async function runHeroStatsMigrationV4IfNeeded() {
         function combatResult(c, participants) {
             if (!c || !c.p1Hero || !c.p2Hero) return null;
             if (c.p1Hero.includes(',') || c.p2Hero.includes(',')) return null;
-            if (c.p1Hero.includes(' & ') || c.p2Hero.includes(' & ')) return null;
+            if ((c.p1Hero.includes(' & ') && !heroObjectByName(c.p1Hero)) || (c.p2Hero.includes(' & ') && !heroObjectByName(c.p2Hero))) return null;
             if (c.p1Hero === c.p2Hero) return null;
 
             let side = null;
@@ -6146,16 +6168,16 @@ function renderFeed(posts) {
                     // em todos os combates registrados, independente de quem venceu a série).
                     const winHeroes = combats
                         .filter(c => c.winnerName === p.name)
-                        .map(c => (i === 0 ? c.p1Hero : c.p2Hero))
+                        .map(c => CatalogReleases.canonicalHeroName(i === 0 ? c.p1Hero : c.p2Hero))
                         .filter(Boolean);
 
                     const trophies = winHeroes.length > 0 ? '🏆'.repeat(winHeroes.length) + ' ' : '';
                     const heroesText = winHeroes.length > 0
                         ? ' · venceu com ' + winHeroes.join(', ')
-                        : ' · ' + p.hero;
+                        : ' · ' + CatalogReleases.canonicalHeroName(p.hero);
                     chip.innerText = trophies + p.name + heroesText;
                 } else {
-                    chip.innerText = (p.won ? '🏆 ' : '') + p.name + ' · ' + p.hero;
+                    chip.innerText = (p.won ? '🏆 ' : '') + p.name + ' · ' + CatalogReleases.canonicalHeroName(p.hero);
                 }
 
                 chipsRow.appendChild(chip);
@@ -6218,8 +6240,8 @@ function renderFeed(posts) {
             combats.forEach(c => {
                 const row = document.createElement('div');
                 row.className = 'feed-combat-row';
-                const matchup = (c.p1Hero && c.p2Hero) ? (c.p1Hero + ' vs ' + c.p2Hero + ' — ') : '';
-                const mapTag = c.mapName ? (' 🗺️ ' + c.mapName) : '';
+                const matchup = (c.p1Hero && c.p2Hero) ? (CatalogReleases.canonicalHeroName(c.p1Hero) + ' vs ' + CatalogReleases.canonicalHeroName(c.p2Hero) + ' — ') : '';
+                const mapTag = c.mapName ? (' 🗺️ ' + CatalogReleases.canonicalMapName(c.mapName)) : '';
                 row.innerText = 'Combate ' + c.round + ': ' + matchup + '🏆 ' + c.winnerName + ' (' + formatDuration(c.durationMs || 0) + ')' + mapTag;
                 combatsBox.appendChild(row);
             });
@@ -6544,6 +6566,8 @@ function finishQuickDraft(names, format, drawnHeroes) {
 
     quickState = {
         format,
+        mapBoxIds: boxConfig.mapBoxIds,
+        savedPool: quickPool,
         players,
         teams,
         matches,
@@ -6681,7 +6705,7 @@ function renderQuickCombat() {
 
             const heroEl = document.createElement('span');
             heroEl.className = 'br-card-hero';
-            heroEl.innerText = p.hero.nome;
+            heroEl.innerText = CatalogReleases.canonicalHeroName(p.hero.nome);
             card.appendChild(heroEl);
 
             card.onclick = () => registerFfaWinner(idx);
@@ -6761,7 +6785,7 @@ function renderQuickMapDraw(match) {
         syncSharedQuick(['matches', 'timer', 'startingPlayer']);
         renderQuickMapDraw(match);
         renderQuickStartingPlayer(match);
-    });
+    }, CatalogReleases.selectionIds(quickState.mapBoxIds, quickState.savedPool, getAllBoxes()));
 }
 
 // Sorteia quem começa jogando (só na 1ª vez que o cronômetro do Sorteio
@@ -7057,7 +7081,7 @@ window.addEventListener('DOMContentLoaded', () => {
             alert('As caixas escolhidas têm só ' + boxConfig.heroPool.length + ' personagens, e esse modo precisa de pelo menos ' + needed + '. Volte e escolha mais caixas.');
             return;
         }
-        pendingConfig = { mode, playerNames, cafeComLeite, heroPool: boxConfig.heroPool, boxIds: boxConfig.ids };
+        pendingConfig = { mode, playerNames, cafeComLeite, heroPool: boxConfig.heroPool, boxIds: boxConfig.ids, mapBoxIds: boxConfig.mapBoxIds };
 
         if (mode === 'team') {
             createRoomFromConfig();

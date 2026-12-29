@@ -293,7 +293,7 @@
             combats: [{ round: 1, p1Hero: heroes[spec.a], p2Hero: heroes[spec.b], winnerName: names[r.winner].name,
                 durationMs, ...(spec.map ? { mapName: spec.map.nome } : {}) }] };
     }
-    function heroKey(name) { return btoa(unescape(encodeURIComponent(name))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, ""); }
+    function heroKey(name) { return btoa(unescape(encodeURIComponent(root.CatalogReleases?.legacyHeroName(name) ?? name))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, ""); }
     async function heroContribution(role, eventId, name, contribution) {
         const key = heroKey(name);
         await db(role).ref("heroStats/" + key).transaction(current => {

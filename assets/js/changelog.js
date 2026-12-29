@@ -11,8 +11,9 @@ const CHANGELOG = {
     versions: [
         {
             version: 'V0.9.9.5',
-            rev: 7,
+            rev: 8,
             items: [
+                { icon: '🗺️', text: 'Sorteie mapas somente das caixas escolhidas. A seleção é mantida nas salas e nas partidas rápidas salvas.' },
                 { icon: '📦', text: 'Battle of Legends volume 3 e Lee vs Ali foram liberadas! Seis novos heróis e quatro mapas já estão disponíveis para novas partidas e torneios.' },
                 { icon: '🛠️', text: 'Recupere torneios travados, conclua escolhas pendentes das semifinais e finalize manualmente sem apagar o histórico.' },
                 { icon: '🏆', text: 'Em Ferramentas, registre torneios realizados fora do site, com participantes, pódio e confrontos opcionais.' },

@@ -403,7 +403,10 @@
         if (/^[A-Z2-9]{8}$/.test(String(post.tournament?.code || "")) && window.openTournamentByCode) {
             window.openTournamentByCode(post.tournament.code); return;
         }
-        edit = { id: postId, old: post, draft: D.fromPost(post) };
+        const draft = D.fromPost(post);
+        draft.players.forEach(p => { p.hero = CatalogReleases.canonicalHeroName(p.hero); });
+        draft.rounds.forEach(r => { r.heroes = r.heroes.map(CatalogReleases.canonicalHeroName); });
+        edit = { id: postId, old: post, draft };
         renderForm(byId("match-edit-fields"), edit.draft, false);
         const dialog = byId("match-edit-modal");
         if (!dialog.open) dialog.showModal();

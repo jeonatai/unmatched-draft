@@ -325,8 +325,8 @@ test("o serviço preserva liberações oficiais, valida o tamanho e impede usuá
     await assert.rejects(F.releaseCatalogBox("lee-vs-ali", "inválido", "geral"));
     await assert.rejects(F.releaseCatalogBox("outra-caixa", "geral", "grande"));
     const first = await F.releaseCatalogBox("lee-vs-ali", "geral", "grande");
-    assert.equal(first["lee-vs-ali"].map2, "grande");
-    assert.equal(first["battle-of-legends-volume-3"].map1, "geral");
+    assert.equal(first["lee-vs-ali"].map2, "pequena");
+    assert.equal(first["battle-of-legends-volume-3"].map1, "grande");
     const same = await F.releaseCatalogBox("lee-vs-ali", "pequena", "pequena");
     assert.deepEqual(same, first); // Não altera a disponibilidade ou o tamanho gravado.
     const publicDb = env.unauthenticatedContext().database();

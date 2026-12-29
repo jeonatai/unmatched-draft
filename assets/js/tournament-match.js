@@ -134,18 +134,18 @@
     function heroCard(heroName, player, index, first) {
         const card = el("div", "fighter-card player-" + (index + 1)), hero = PERSONAGENS.find(h => h.nome === heroName) || window.CatalogReleases?.findHero(heroName);
         if (hero?.img) {
-            const img = el("img", "card-image"); img.src = hero.img; img.alt = heroName; img.decoding = "async";
+            const img = el("img", "card-image"); img.src = hero.img; img.alt = hero?.nome || heroName; img.decoding = "async";
             img.addEventListener("error", () => img.replaceWith(el("div", "tm-art-fallback", "Arte indisponível")), { once: true });
             card.append(img);
         }
-        card.append(el("span", "", heroName || "Personagem"), el("small", "fighter-player-name", player));
+        card.append(el("span", "", hero?.nome || heroName || "Personagem"), el("small", "fighter-player-name", player));
         const starter = el("small", "tm-first", first ? "Joga primeiro" : "");
         if (!first) starter.setAttribute("aria-hidden", "true");
         card.append(starter);
         const badge = el("div", "matchup-odds-badge odds-none", "…"); card.append(badge);
         return { card, badge };
     }
-    function key(name) { return btoa(unescape(encodeURIComponent(name))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, ""); }
+    function key(name) { return btoa(unescape(encodeURIComponent(window.CatalogReleases?.legacyHeroName(name) ?? name))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, ""); }
     const oddsCache = new Map();
     function oddsBadge(badge, pct, sub) {
         badge.className = "matchup-odds-badge odds-" + (pct == null ? "none" : pct >= 60 ? "good" : pct >= 45 ? "mid" : "bad");
@@ -181,8 +181,8 @@
     function mapCard(spec, meta) {
         if (!spec.map) return null;
         const box = el("div", "tm-map");
-        if (spec.map.img) { const img = el("img"); img.src = spec.map.img; img.alt = "Mapa " + spec.map.nome; img.addEventListener("error", () => img.remove(), { once: true }); box.append(img); }
-        box.append(el("strong", "", "🗺️ " + spec.map.nome));
+        if (spec.map.img) { const img = el("img"); img.src = spec.map.img; img.alt = "Mapa " + (window.CatalogReleases?.canonicalMapName(spec.map.nome) || spec.map.nome); img.addEventListener("error", () => img.remove(), { once: true }); box.append(img); }
+        box.append(el("strong", "", "🗺️ " + (window.CatalogReleases?.canonicalMapName(spec.map.nome) || spec.map.nome)));
         if (spec.first) box.append(el("small", "", "Joga primeiro · " + names(meta, spec.first)));
         return box;
     }
@@ -263,7 +263,7 @@
                 const card = btn("", () => { if (!busy) { selectedHero = h; updateSelection(); } }, "card");
                 const hero = PERSONAGENS.find(p => p.nome === h) || window.CatalogReleases?.findHero(h);
                 if (hero?.img) { const img = el("img", "card-image"); img.src = hero.img; img.alt = ""; img.loading = "lazy"; card.append(img); }
-                card.append(el("span", "", h)); cards.set(h, card); grid.append(card);
+                card.append(el("span", "", hero?.nome || h)); cards.set(h, card); grid.append(card);
             });
             updateSelection(); box.append(grid, confirm);
             if (shortlist) box.append(btn("Voltar à escolha", () => { shortlist = selectedHero = ""; render(v); }, "btn-secondary"));

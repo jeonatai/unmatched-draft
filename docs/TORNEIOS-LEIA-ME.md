@@ -68,10 +68,10 @@ Ajuste a lista às pastas reais do banco e publique o conteúdo do arquivo gerad
 
 ### Liberação de caixas novas
 
-Battle of Legends volume 3 e Lee vs Ali estão oficialmente disponíveis desde 29/12/2026, inclusive quando a leitura do Firebase não está habilitada. Seus quatro mapas entram no sorteio geral; classificações válidas já registradas no servidor são preservadas.
+Battle of Legends volume 3 e Lee vs Ali estão oficialmente disponíveis desde 29/12/2026, inclusive quando a leitura do Firebase não está habilitada. Os mapas do volume 3 comportam 2–4 jogadores; os de Lee vs Ali comportam 2. Os nomes em português conservam a numeração e as chaves de estatísticas antigas.
 
 Para lançamentos futuros, em Ferramentas → **Liberar caixas**, o administrador informa a senha do site e, se ainda não estiver autenticado, entra com sua conta Firebase de administrador de torneios. A disponibilidade é compartilhada entre todos os aparelhos em `catalogReleasesV1`. Nessa pasta, visitantes só leem; administradores autorizados podem criar um registro de liberação uma única vez, sem alterar ou apagar liberações já publicadas. A senha legada do site é apenas uma barreira de interface: a proteção real de escrita é o Firebase Authentication e as regras do banco.
 
 Para habilitar a função em instalações existentes, faça backup das regras atuais do Realtime Database e use a página `tournament-setup.html` para mesclá-las com o fragmento atualizado. Publique as regras unificadas pelo Console Firebase. Não inclua `catalogReleasesV1` entre as pastas legadas de escrita pública.
 
-As novas caixas começam indisponíveis por padrão. Ao liberar uma caixa, confirme o tamanho de cada mapa. Mapas sem tamanho confirmado entram apenas no sorteio geral, não nos sorteios que exigem mapas grandes. As novas partidas guardam a lista de heróis selecionados; as listas de torneios e salas já existentes não são reescritas.
+As novas caixas começam indisponíveis por padrão. Ao liberar uma caixa, confirme o tamanho de cada mapa. Mapas sem tamanho confirmado entram apenas no sorteio geral, não nos sorteios que exigem mapas grandes. As novas partidas guardam a lista de heróis e as caixas para o sorteio de mapas; as listas de torneios e salas já existentes não são reescritas.

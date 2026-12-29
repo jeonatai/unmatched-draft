@@ -1,12 +1,13 @@
 // Sorteio uniforme de heróis e leitura das reservas das salas abertas.
 (function (root, factory) {
-    const api = factory();
+    const api = factory(root);
     if (typeof module === "object" && module.exports) module.exports = api;
     else root.HeroDraw = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
+    const canonical = name => (typeof module === "object" && module.exports ? require("./catalog-releases.js") : root.CatalogReleases)?.canonicalHeroName(name) ?? name;
     function activeHeroes(rooms, except) {
         const names = new Set();
-        const add = hero => { const name = typeof hero === "string" ? hero : hero?.nome; if (name) names.add(name); };
+        const add = hero => { const name = typeof hero === "string" ? hero : hero?.nome; if (name) names.add(canonical(name)); };
         const list = items => { if (Array.isArray(items)) items.forEach(add); };
         for (const [id, room] of Object.entries(rooms || {})) {
             if (!room || id.toUpperCase() === String(except || "").toUpperCase() || typeof room.phase !== "string" || room.phase === "post-game") continue;
@@ -21,8 +22,8 @@
         return [...names];
     }
     function available(ring, taken, blocked) {
-        const excluded = new Set([...(taken || []), ...(blocked || [])]);
-        return [...new Set(ring || [])].filter(name => name && !excluded.has(name));
+        const excluded = new Set([...(taken || []), ...(blocked || [])].map(canonical));
+        return [...new Set((ring || []).map(canonical))].filter(name => name && !excluded.has(name));
     }
     function pick(names, randomInt) {
         if (!names.length) return null;
@@ -30,7 +31,7 @@
     }
     // Sorteia números entre os elegíveis, sem reposição; o catálogo resolve o nome.
     function drawNumbered(catalog, count, blocked, allowed, randomInt, rotation = null) {
-        const excluded = new Set(blocked || []), eligible = Array.isArray(allowed) ? new Set(allowed) : null;
+        const excluded = new Set((blocked || []).map(canonical)), eligible = Array.isArray(allowed) ? new Set(allowed.map(canonical)) : null;
         const byNumber = new Map(), names = new Set();
         catalog.forEach(hero => {
             if (!Number.isInteger(hero.numero) || hero.numero < 1 || byNumber.has(hero.numero) || names.has(hero.nome))
@@ -110,6 +111,7 @@
         return result;
     }
     function assertFreeHeroes(names, blocked) {
+        names = names.map(canonical); blocked = blocked.map(canonical);
         if (new Set(names).size !== names.length || names.some(n => !n || blocked.includes(n)))
             throw Error("Um ou mais personagens já estão em uso em outra sala. Escolha ou sorteie outros personagens.");
     }

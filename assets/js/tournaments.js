@@ -458,9 +458,9 @@
     }
     function heroGrid(list) {
         const grid = el("div", "t-hero-grid");
-        (list || []).forEach(h => { const item = el("div", "t-hero-label"), hero = PERSONAGENS.find(x => x.nome === h);
+        (list || []).forEach(h => { const item = el("div", "t-hero-label"), hero = PERSONAGENS.find(x => x.nome === (window.CatalogReleases?.canonicalHeroName(h) || h));
             if (hero) { const img = el("img"); img.src = hero.img; img.alt = ""; img.loading = "lazy"; item.append(img); }
-            item.append(el("span", "", h)); grid.append(item); }); return grid;
+            item.append(el("span", "", hero?.nome || h)); grid.append(item); }); return grid;
     }
     function playerLoginForm(pid, p, registered) {
         if (!F.deviceLogin) return legacyPlayerLogin(pid, p, registered);

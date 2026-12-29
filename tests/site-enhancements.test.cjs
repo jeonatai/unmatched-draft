@@ -76,7 +76,7 @@ test("catálogo tem numeração fixa e sorteio sem reposição por número", () 
 test("sorteio direto reserva todas as vagas sem colisões ou alocação parcial", async () => {
     const app = fs.readFileSync(__dirname + "/../assets/js/app.js", "utf8");
     const catalog = vm.runInNewContext(fs.readFileSync(__dirname + "/../assets/js/hero-catalog.js", "utf8") + ";PERSONAGENS");
-    const context = { PERSONAGENS: catalog, HeroDraw: H, secureRandomInt: () => 0 };
+    const context = { PERSONAGENS: catalog, HeroDraw: H, CatalogReleases: require("../assets/js/catalog-releases.js"), secureRandomInt: () => 0 };
     vm.runInNewContext(app.slice(app.indexOf("function drawUniqueHeroes("), app.indexOf("// Compatibilidade com salas")) + ";this.start = dealRoomHeroes;", context);
     const rooms = { A: { phase: "lobby", rouletteEnabled: false }, B: { phase: "lobby", rouletteEnabled: true },
         C: { phase: "lobby", rouletteEnabled: false } };
@@ -123,7 +123,7 @@ test("rotação compartilhada dá espaço a todos mesmo em sorteios repetidos", 
 test("sala antiga em sorteio avança automaticamente preservando reservas válidas", () => {
     const app = fs.readFileSync(__dirname + "/../assets/js/app.js", "utf8");
     const catalog = vm.runInNewContext(fs.readFileSync(__dirname + "/../assets/js/hero-catalog.js", "utf8") + ";PERSONAGENS");
-    const context = { PERSONAGENS: catalog, HeroDraw: H, secureRandomInt: () => 0 };
+    const context = { PERSONAGENS: catalog, HeroDraw: H, CatalogReleases: require("../assets/js/catalog-releases.js"), secureRandomInt: () => 0 };
     vm.runInNewContext(app.slice(app.indexOf("function drawUniqueHeroes("), app.indexOf("let legacyDrawPending")) + ";this.complete = completeLegacyDraw;", context);
     const names = catalog.slice(0,4).map(h => h.nome);
     const room = { phase: "roll", roll: { kind:"single", next:"single-pick", slots:[{key:"s0",role:1},{key:"s1",role:1},{key:"s2",role:2},{key:"s3",role:2}], reserved:{s0:names[0],s1:names[1],s2:names[2],s3:names[3]} } };
