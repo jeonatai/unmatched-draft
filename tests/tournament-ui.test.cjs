@@ -14,7 +14,7 @@ function page(firebase = {}) {
         showModal() { this.open = true; } close() { this.open = false; this.emit("close"); }
         descendants() { return this.children.flatMap(n => n instanceof Element ? [n, ...n.descendants()] : []); }
     }
-    const ids = Object.fromEntries(["tournament-dialog","t-content","t-title","t-notice","t-close","btn-go-tournament"].map(id => [id, new Element(id)]));
+    const ids = Object.fromEntries(["tournament-dialog","t-content","t-title","t-notice","t-close","btn-go-tournament","btn-go-add-tournament"].map(id => [id, new Element(id)]));
     const document = { getElementById: id => ids[id] || null, createElement: tag => new Element(tag) };
     const window = { TournamentCore: C, TournamentSimulation: Sim, TournamentMatchUtils: require("../assets/js/tournament-match-utils.js"), TournamentFirebase: { adminUser: async () => ({ uid: "admin" }), ...firebase }, confirm: () => true };
     const location = { search: "", href: "http://localhost/index.html", assigned: "", assign(url) { this.assigned = url; } };
@@ -115,4 +115,28 @@ test("código de sala do torneio abre diretamente a página própria", () => {
     const p = page();
     p.window.openTournamentRoom("abcd2345", "abc123");
     assert.equal(new URL(p.location.assigned).searchParams.get("room"), "ABC123");
+});
+
+test("Ferramentas abre o formulário de registro manual autenticado", async () => {
+    const p = page();
+    p.ids["btn-go-add-tournament"].emit("click"); await settle();
+    assert.equal(p.title(), "Adicionar torneio manualmente");
+    assert(p.all().some(n => n.tag === "textarea"));
+    assert(p.find("button", "Continuar"));
+});
+test("painel continua acessível mesmo quando a conclusão automática do draft falha", async () => {
+    const meta = C.create({ title: "Copa", date: 1000, names: ["Ana", "Bia", "Caio", "Dani"], mode: "single",
+        poolSize: 2, elimination: "single", heroMode: "round" }, "admin", Array.from({ length: 20 }, (_, i) => "H" + i));
+    const draft = C.createSemifinalDraft(meta, {}, {}, {}, Object.keys(meta.players), 1, () => 0);
+    for (const id of draft.public.order) C.pickSemifinal(draft, id, "-");
+    const bundle = { code: "abcdefgh", meta, schedule: {}, matches: {}, members: {}, drawn: {}, semifinalDraft: draft };
+    const p = page({ cleanCode: x => x, checkRules: async () => true, meta: async () => meta,
+        members: async () => ({}), drawn: async () => ({}), playerIdentity: async () => null,
+        bundle: async () => bundle, completeSemifinalDraft: async () => { throw Error("Falha de conexão"); } });
+    p.window.openTournamentByCode("abcdefgh"); await settle(); p.click("Painel do administrador"); await settle();
+    assert.equal(p.title(), "Painel do administrador");
+    assert(p.find("button", "Concluir sorteio das semifinais"));
+    assert(p.find("button", "Reparar rodada atual")); p.click("Finalizar manualmente");
+    assert.equal(p.title(), "Finalizar manualmente");
+    assert(p.find("button", "Confirmar encerramento"));
 });

@@ -174,6 +174,31 @@
         }
         return code;
     }
+    async function createManual(input) {
+        await checkRules();
+        const user = await adminUser(); Core.assert(user, "Entre como administrador.");
+        Core.assert(root.TournamentSummaryData, "Resumo de torneio indisponível.");
+        const archived = Core.manualArchive(input, user.uid);
+        // Reserva idempotente: se a publicação falhar, o mesmo código permite uma nova tentativa.
+        const code = cleanCode(input.code || Core.code()), existing = await read("admin", code, "meta");
+        let b;
+        if (existing) {
+            Core.assert(existing.ownerUid === user.uid && existing.manualArchive && existing.title === archived.title &&
+                existing.date === archived.date, "Código já utilizado. Abra um novo registro.");
+            b = await bundle(code);
+            if (existing.status === "finished") return code;
+        } else {
+            const meta = { ...archived, status: "cancelled", revision: 1 };
+            const tx = await ref("admin", code, "meta").transaction(old => old ? undefined : meta);
+            Core.assert(tx.committed, "Código já utilizado. Abra um novo registro.");
+            b = { code, meta };
+        }
+        const { meta, changes } = bumpMeta(b, { ...archived, status: "finished" });
+        Object.assign(changes, summaryChange(meta, b));
+        try { await update("admin", changes); }
+        catch (e) { throw Error("Não foi possível publicar o registro " + code.toUpperCase() + ". Tente salvar novamente sem fechar o formulário. " + (e.message || "")); }
+        return code;
+    }
     function summary(code, meta) {
         return { code, title: meta.title, date: meta.date, mode: meta.mode, poolSize: meta.poolSize,
             ban: meta.ban, elimination: meta.elimination, status: meta.status, round: meta.round,
@@ -230,7 +255,7 @@
     function makePost(code, meta, room, record, n) {
         const spec = record.spec, r = record.results?.[n], heroes = record.sealed?.[n];
         if (!r || !heroes || ![spec.a, spec.b].every(p => heroes[p])) return null;
-        const durationMs = Number.isFinite(r.durationMs) ? r.durationMs : Math.max(0, r.endedAt - record.started[n]);
+        const durationMs = Number.isFinite(r.durationMs) ? r.durationMs : Math.max(0, r.endedAt - (record.started?.[n] || r.endedAt));
         const names = meta.players;
         return { mode: "single", timestamp: r.endedAt, durationMs,
             tournament: { code: code.toUpperCase(), key: code, room, title: meta.title, round: spec.round, fight: String(n),
@@ -308,7 +333,7 @@
         }));
         const record = { spec, begun, draft: draft || {}, started: started || {}, results: results || {}, sealed };
         const st = Core.matchState(spec, record);
-        if (st.phase === "starting") {
+        if (st.phase === "starting" && meta.status === "running") {
             Core.assert(retry < 2, "Não foi possível iniciar o combate. Confira as regras do Firebase.");
             try { await ref("player", code, prefix + "started/" + st.fightNo).set(TIMESTAMP()); }
             catch (e) { if (!permission(e)) throw e; }
@@ -324,7 +349,12 @@
     }
     async function playerAction(raw, pid, action, value) {
         const v = await playerMatch(raw, pid), { code, room, record } = v;
-        Core.assert(room && record, "Nenhum confronto disponível.");
+        Core.assert(room && record && v.meta.status === "running", "Nenhum confronto disponível.");
+        if (value && typeof value === "object") {
+            Core.assert(value.room === room && value.fightNo === v.state.fightNo && (!value.phase || value.phase === v.state.phase),
+                "O confronto mudou. Atualize a tela e confirme novamente.");
+            value = value.value;
+        }
         const base = "matches/" + room + "/";
         if (action === "begin") {
             Core.assert(!Core.managedStarts(v.meta), "Aguarde o administrador iniciar o confronto.");
@@ -357,7 +387,7 @@
         for (const [round, pairs] of Object.entries(schedule || {})) for (const [key, p] of Object.entries(pairs)) {
             const id = p.liveId || "r" + round + key;
             if (!p.b) { live[id] = { a: p.a, round: Number(round), state: "bye", fightNo: 0, scoreA: 0, scoreB: 0 }; continue; }
-            const m = matches[p.room]; if (!m) continue;
+            const m = matches[p.room]; if (!m?.spec) continue;
             const st = Core.matchState(m.spec, m), picks = st.phase === "playing" ? (m.sealed?.[st.fightNo] || {}) : {};
             live[id] = { a: p.a, b: p.b, round: Number(round), state: st.phase, fightNo: st.fightNo,
                 ...(p.placement ? { placement: p.placement } : {}),
@@ -472,10 +502,30 @@
         const code = cleanCode(raw);
         await ref("player", code, "semifinalDraft/public/picks/" + pid).set(key);
     }
-    async function completeSemifinalDraft(raw) {
-        const b = await bundle(raw), d = b.semifinalDraft;
-        Core.assert(d?.public?.status === "picking" && !Core.draftTurn(d), "Aguarde as escolhas dos quatro jogadores.");
-        const pool = Core.finishSemifinalDraft(b.meta, d), key = "sd" + d.round;
+    async function completeSemifinalDraft(raw, fillPending = false) {
+        let b = await bundle(raw), d = b.semifinalDraft;
+        Core.assert(["setup", "running"].includes(b.meta.status) && d?.public?.status === "picking", "Sorteio das semifinais indisponível.");
+        if (fillPending && Core.draftTurn(d)) {
+            // Transação preserva uma escolha enviada pelo jogador durante a recuperação.
+            await ref("admin", b.code, "semifinalDraft/public").transaction(pub => {
+                if (pub === null) return null; // força a leitura do estado remoto em um cache vazio
+                if (!pub || pub.status !== "picking") return;
+                const draft = { ...d, public: pub };
+                let id;
+                while ((id = Core.draftTurn(draft))) {
+                    const options = Object.keys(Core.draftOptions(draft, id));
+                    Core.pickSemifinal(draft, id, options.length ? options[Core.randomInt(options.length)] : "-");
+                }
+                return draft.public;
+            });
+            b = await bundle(raw); d = b.semifinalDraft;
+        }
+        if (d?.public?.status === "ready") return;
+        Core.assert(["setup", "running"].includes(b.meta.status) && d?.public?.status === "picking" && !Core.draftTurn(d), "Aguarde as escolhas dos quatro jogadores.");
+        const key = "sd" + d.round;
+        Core.assert(!Object.values(b.matches || {}).some(m => m.spec?.poolRound === key && (m.begun || m.results)),
+            "Já existem combates com este sorteio. Não será realizado um novo sorteio.");
+        const pool = Core.finishSemifinalDraft(b.meta, d);
         const flags = Object.fromEntries(d.public.order.map(id => [id, true]));
         const { meta, changes } = bumpMeta(b);
         const base = path(b.code);
@@ -483,6 +533,29 @@
         changes[base + "/semifinalDraft/public/status"] = "ready";
         changes[base + "/drawLog/r" + d.round + "v" + meta.revision] = drawRecord(d.round, key, pool, d.public.order);
         await update("admin", changes);
+    }
+    async function recoverRound(raw) {
+        const b = await bundle(raw), base = path(b.code);
+        Core.assert(["setup", "running"].includes(b.meta.status), "Reabra o torneio antes de reparar a rodada.");
+        const { changes } = bumpMeta(b), problems = [];
+        for (const [key, p] of Object.entries(b.schedule?.[b.meta.round] || {})) {
+            if (!p.b) continue;
+            const m = b.matches?.[p.room], spec = m?.spec;
+            if (!spec?.poolRound || spec.a !== p.a || spec.b !== p.b || Number(spec.round) !== Number(b.meta.round)) {
+                problems.push("Confronto " + key + " sem registro válido."); continue;
+            }
+            const liveId = p.liveId || spec.liveId || "r" + b.meta.round + key;
+            changes[base + "/liveLinks/" + liveId] = p.room;
+            for (const id of [p.a, p.b]) {
+                changes[base + "/assignments/" + id] = { room: p.room, round: spec.round, poolRound: spec.poolRound };
+                if (!b.pools?.[spec.poolRound]?.[id]) problems.push("Heróis indisponíveis para " + b.meta.players[id].name + ".");
+                else if (String(spec.poolRound).startsWith("sd") && b.semifinalDraft?.public?.status === "ready")
+                    changes[base + "/drawn/" + spec.poolRound + "/" + id] = true;
+            }
+        }
+        changes["tournamentLiveV2/" + b.code] = liveSnapshot(b.meta, b.schedule, b.matches || {});
+        await update("admin", changes);
+        return problems;
     }
     async function downloadHistory(raw) {
         const b = await bundle(raw);
@@ -629,12 +702,46 @@
     }
     async function finish(raw) {
         const b = await bundle(raw), a = Core.analyze(b.meta, b.schedule, snapshotMatches(b));
-        Core.assert(a.finished, "O torneio ainda tem confrontos pendentes.");
+        Core.assert(b.meta.status === "running" && a.finished, "O torneio ainda tem confrontos pendentes.");
         const result = a.placements ? { placements: a.placements } : Core.finalPlacements(b.meta, b.schedule, b.matches);
         const { meta, changes } = bumpMeta(b, { status: "finished", finishedAt: b.meta.finishedAt || Date.now(),
             champions: [result.placements.first], placements: result.placements,
             ...(result.coins ? { placementCoins: result.coins } : {}) });
         Object.assign(changes, summaryChange(meta, b));
+        await update("admin", changes);
+    }
+    async function finishManual(raw, placements, resolutions = []) {
+        let b = await bundle(raw);
+        Core.assert(["setup", "running", "cancelled"].includes(b.meta.status) || (b.meta.status === "finished" && b.meta.manualFinish),
+            "Este torneio já foi concluído normalmente.");
+        Core.assert(root.TournamentSummaryData, "Resumo de torneio indisponível.");
+        const result = Core.manualPlacements(b.meta, placements);
+        Core.assert(Array.isArray(resolutions) && new Set(resolutions.map(x => x.room)).size === resolutions.length &&
+            resolutions.every(x => { const m = b.matches?.[x.room]; return m?.spec && [m.spec.a, m.spec.b].includes(x.winner) &&
+                Core.matchState(m.spec, m).phase !== "finished"; }), "Atualize os confrontos pendentes e tente novamente.");
+        // Primeiro bloqueia novos resultados de jogadores; depois lê o histórico definitivo.
+        // Se a publicação falhar, o torneio fica cancelado e pode ser reaberto, sem perder dados.
+        if (b.meta.status === "running") {
+            await update("admin", bumpMeta(b, { status: "cancelled" }).changes);
+            b = await bundle(raw);
+        }
+        const { meta, changes } = bumpMeta(b, { status: "finished", summaryVersion: 1,
+            finishedAt: b.meta.finishedAt || Date.now(), champions: [result.first], placements: result,
+            manualFinish: true, placementCoins: null });
+        const matches = { ...(b.matches || {}) }, rooms = new Set();
+        for (const item of resolutions) {
+            const record = matches[item.room], spec = record?.spec;
+            Core.assert(spec && !rooms.has(item.room) && [spec.a, spec.b].includes(item.winner),
+                "Escolha um vencedor válido para cada confronto.");
+            const st = Core.matchState(spec, record);
+            Core.assert(st.phase !== "finished", "Um confronto já foi concluído. Atualize os dados antes de encerrar.");
+            rooms.add(item.room);
+            const decision = { fightNo: st.fightNo, endedAt: Date.now(), winner: item.winner };
+            matches[item.room] = { ...record, spec: { ...spec, administrative: decision } };
+            changes[path(b.code) + "/matches/" + item.room + "/spec/administrative"] = decision;
+        }
+        if (rooms.size) changes["tournamentLiveV2/" + b.code] = liveSnapshot(meta, b.schedule, matches);
+        Object.assign(changes, summaryChange(meta, { ...b, matches }));
         await update("admin", changes);
     }
     async function status(raw, next) {
@@ -670,7 +777,7 @@
         const { changes } = bumpMeta(b, { players }), base = path(b.code), uid = b.members?.[pid];
         changes[base + "/members/" + pid] = null;
         if (uid) changes[base + "/uids/" + uid] = null;
-        for (const round of Object.keys(b.drawn || {})) changes[base + "/drawn/" + round + "/" + pid] = null;
+        // A troca de aparelho não desfaz sorteios já revelados (inclusive o draft das semifinais).
         await update("admin", changes);
     }
     async function rename(raw, pid, name) {
@@ -715,6 +822,7 @@
     }
     async function correctPairs(raw, round, pairs, markedSemifinal = false, requestedCodes = []) {
         const b = await bundle(raw);
+        Core.assert(!(b.meta.status === "finished" && b.meta.manualFinish), "O histórico deste torneio foi encerrado manualmente.");
         Core.assert(Number.isInteger(round) && round >= 1 && round <= b.meta.round, "Rodada inválida.");
         const t = trimBundle(b, round), prior = Core.analyze(b.meta, t.schedule, t.matches);
         Core.assert(round === 1 || prior.complete, "A rodada anterior está incompleta.");
@@ -785,6 +893,7 @@
         const b = await bundle(raw), record = b.matches?.[room], old = record?.results?.[number];
         Core.assert(record && old && [record.spec.a, record.spec.b].includes(winner) &&
             Number.isSafeInteger(durationMs) && durationMs >= 0 && durationMs <= 604800000, "Resultado inválido.");
+        Core.assert(!(b.meta.status === "finished" && b.meta.manualFinish), "O histórico deste torneio foi encerrado manualmente.");
         const round = record.spec.round, changed = old.winner !== winner;
         if (changed) {
             await removeResults(b, roomsFrom(b, round + 1));
@@ -829,7 +938,7 @@
     }
     async function openPlayer(raw, pid, retryPublication = false) {
         const v = await playerMatch(raw, pid);
-        if (v.record && retryPublication) {
+        if (v.record && retryPublication && v.meta.status !== "finished" && v.meta.status !== "cancelled") {
             try {
                 await publishLive("player", v.code, v.record.spec, v.record);
                 for (const f of v.state.fights) await publish("player", v.code, v.meta, v.room, v.record, f.number);
@@ -855,7 +964,7 @@
         }
         if (options.admin) listen(ref(role, code), changed);
         else {
-            for (const sub of ["meta", "members", "drawn"]) listen(ref(role, code, sub), changed);
+            for (const sub of ["meta", "members", "drawn", "semifinalDraft/public"]) listen(ref(role, code, sub), changed);
             listen(db(role).ref("tournamentLiveV2/" + code), changed);
             if (options.pid) listen(ref(role, code, "assignments/" + options.pid), changed);
             if (options.room && options.pid) {
@@ -883,8 +992,8 @@
         return () => { index.off("value", onIndex); listeners.forEach(off => off()); };
     }
     root.TournamentFirebase = { configureMaps, cleanCode, checkRules, adminLogin, adminUser, playerLogin, playerIdentity,
-        deviceLogin, resumePlayer, forgetActive, rememberPlayer, findRoomCode, watch, watchLive, create, read, autoPair, prepareArena, setRoomCode,
-        bundle, summary, pair, start, startRound, setExecution, setSwissRounds, resolveMatches, setSemifinalFormat, setPlayoffHeroMode, semifinalView, chooseSemifinal, completeSemifinalDraft, downloadHistory, finish, status, destroy, resetPassword, rename, republish, correctPairs, correctResult,
+        deviceLogin, resumePlayer, forgetActive, rememberPlayer, findRoomCode, watch, watchLive, create, createManual, read, autoPair, prepareArena, setRoomCode,
+        bundle, summary, pair, start, startRound, setExecution, setSwissRounds, resolveMatches, setSemifinalFormat, setPlayoffHeroMode, semifinalView, chooseSemifinal, completeSemifinalDraft, recoverRound, downloadHistory, finish, finishManual, status, destroy, resetPassword, rename, republish, correctPairs, correctResult,
         syncLive: async raw => { const b = await bundle(raw); await update("admin", { ["tournamentLiveV2/" + b.code]: liveSnapshot(b.meta, b.schedule, b.matches || {}) }); },
         openPlayer, playerAction, draw,
         adminLogout: () => auth("admin").signOut(), playerLogout: () => auth("player").signOut(),

@@ -86,7 +86,7 @@ function matchPage(initial) {
         navigator: { onLine: true }, URL, URLSearchParams, Option, setInterval() {}, setTimeout() {}, clearTimeout() {}, btoa, unescape, encodeURIComponent });
     return { ids, actions, events, confirmations, all: () => ids["tm-content"].all(), set: v => { current = v; } };
 }
-const meta = { title: "Copa", players: { p1: { name: "Ana" }, p2: { name: "Bia" } } };
+const meta = { title: "Copa", status: "running", players: { p1: { name: "Ana" }, p2: { name: "Bia" } } };
 function view(phase, action = null) {
     return { meta, room: "internal123", record: { spec: { a: "p1", b: "p2", mode: "single", ban: false,
         entryCode: "abc123", first: "p1", map: { nome: "Soho", img: "maps/grande/soho.webp" } },
@@ -101,7 +101,7 @@ test("página mostra mapa, heróis e registra o vencedor no confronto correto", 
     const winner = nodes.find(n => n.tag === "button" && n.textContent === "Venceu Ana");
     assert(winner); winner.fire("click"); await settle(); await settle();
     assert.equal(p.actions[0][0], "abcd2345"); assert.equal(p.actions[0][1], "p1");
-    assert.equal(p.actions[0][2], "report"); assert.equal(p.actions[0][3], "p1");
+    assert.equal(p.actions[0][2], "report"); assert.equal(p.actions[0][3].value, "p1"); assert.equal(p.actions[0][3].room, "internal123"); assert.equal(p.actions[0][3].fightNo, 1);
 });
 test("seleção destaca um card e só envia ao confirmar abaixo dos personagens", async () => {
     const p = matchPage(view("choose", { kind: "choose", heroes: ["Alice", "Bia"] }));
@@ -116,7 +116,7 @@ test("seleção destaca um card e só envia ao confirmar abaixo dos personagens"
     cards[1].fire("click");
     assert.doesNotMatch(cards[0].className, /selected/); assert.match(cards[1].className, /selected/);
     confirm.fire("click"); await settle(); await settle();
-    assert.equal(p.actions[0][2], "choose"); assert.equal(p.actions[0][3], "Bia");
+    assert.equal(p.actions[0][2], "choose"); assert.equal(p.actions[0][3].value, "Bia");
     assert.equal(p.confirmations.length, 0);
 });
 test("escolha do segundo finalista e escolha final exigem confirmação", async () => {
@@ -132,7 +132,7 @@ test("escolha do segundo finalista e escolha final exigem confirmação", async 
     const confirm = p.all().find(n => n.className === "tm-choice-confirm");
     assert.equal(confirm.disabled, true);
     finalCards[0].fire("click"); confirm.fire("click"); await settle(); await settle();
-    assert.equal(p.actions[0][3], "Alice"); assert.equal(p.confirmations.length, 0);
+    assert.equal(p.actions[0][3].value, "Alice"); assert.equal(p.confirmations.length, 0);
 });
 test("página não exibe um confronto atribuído a outro código", async () => {
     const wrong = view("playing"); wrong.record.spec.entryCode = "outro1";

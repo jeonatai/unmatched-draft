@@ -233,5 +233,8 @@ test("suíço sugere pares e permite seis rodadas para seis jogadores", () => {
     assert(C.validatePairs(meta, a, pairs));
     assert(!pairs.some(p => p.includes("p0") && p.includes("p1")));
     a.current = 5;
+    // O histórico real, não apenas o número da rodada, determina se é necessário repetir.
+    assert.throws(() => C.validatePairs(meta, a, [["p0", "p1"], ["p2", "p3"], ["p4", "p5"]]));
+    for (const p of a.active) for (const q of a.active) if (p !== q) a.opponents[[p, q].sort().join("|")] = true;
     assert(C.validatePairs(meta, a, [["p0", "p1"], ["p2", "p3"], ["p4", "p5"]]));
 });

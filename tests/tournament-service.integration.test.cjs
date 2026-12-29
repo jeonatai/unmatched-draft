@@ -265,3 +265,54 @@ test("admin ajusta rodadas, decide e pula pendências sem criar partidas no feed
     await F.autoPair(code);
     assert.equal((await F.bundle(code)).meta.semifinalRound, 2);
 });
+
+test("recupera sorteio, acessos e encerramento manual sem apagar os resultados", async () => {
+    await F.adminLogin("admin@example.org", "Senha-segura-123");
+    const heroes = Array.from({ length: 24 }, (_, i) => "Herói " + i);
+    const code = await F.create({ title: "Recuperação", date: Date.now(), names: ["Ana", "Bia", "Caio", "Dani"],
+        mode: "single", poolSize: 2, elimination: "single", heroMode: "round" }, heroes);
+    await F.pair(code, [["p0","p1"],["p2","p3"]]);
+    for (const pid of ["p0","p1","p2","p3"]) {
+        await F.playerLogout(); await F.playerLogin(code, pid, "Senha-" + pid + "-123");
+    }
+    const draft = (await F.bundle(code)).semifinalDraft;
+    const first = draft.public.order[0];
+    await F.playerLogout(); await F.playerLogin(code, first, "Senha-" + first + "-123");
+    await F.chooseSemifinal(code, first, "-");
+    await F.completeSemifinalDraft(code, true);
+    let b = await F.bundle(code);
+    assert.equal(b.semifinalDraft.public.picks[first], "-");
+    assert.equal(b.semifinalDraft.public.status, "ready");
+    assert.equal(new Set(Object.values(b.pools.sd1).flat()).size, 16);
+    await F.start(code); await F.startRound(code);
+    const x = b.schedule[1].m0.room, y = b.schedule[1].m1.room;
+    await F.resolveMatches(code, [{ room: x, winner: "p0" }]);
+    // Simula perda do vínculo de sala, sem apagar a partida.
+    await apps[0].database().ref("tournamentsV2/" + code + "/assignments/p2").remove();
+    await F.recoverRound(code);
+    b = await F.bundle(code);
+    assert.equal(b.assignments.p2.room, y);
+    const before = b.matches[x], schedule = b.schedule, pool = b.pools;
+    await F.finishManual(code, { first: "p0", second: "p2", third: "p1" }, [{ room: y, winner: "p2" }]);
+    b = await F.bundle(code);
+    assert.equal(b.meta.status, "finished"); assert(b.meta.manualFinish);
+    assert.deepEqual(b.matches[x], before); assert.deepEqual(b.schedule, schedule); assert.deepEqual(b.pools, pool);
+    assert.equal(b.matches[y].spec.administrative.winner, "p2"); assert(!b.matches[y].results);
+    const post = (await apps[0].database().ref("posts/" + TournamentSummaryData.postId(code)).get()).val();
+    assert.equal(post.tournamentSummary.podium[0].name, "Ana");
+    assert.equal(post.tournamentSummary.rounds[0].matches[1].winner, "Caio");
+});
+test("registra torneio anterior uma única vez, com histórico e pódio", async () => {
+    await F.adminLogin("admin@example.org", "Senha-segura-123");
+    const input = { code: TournamentCore.code(), title: "Torneio anterior", date: Date.now() - 1000,
+        names: ["Ana", "Bia", "Caio"], elimination: "swiss", placements: { first: "p2", second: "p0", third: "p1" },
+        history: [{ round: 1, a: "p2", b: "p0", winner: "p2" }] };
+    const code = await F.createManual(input);
+    assert.equal(await F.createManual(input), code);
+    const b = await F.bundle(code);
+    assert.equal(b.meta.status, "finished"); assert(b.meta.manualArchive); assert(!b.matches); assert(!b.pools);
+    const post = (await apps[0].database().ref("posts/" + TournamentSummaryData.postId(code)).get()).val();
+    assert.equal(post.tournamentSummary.podium[0].name, "Caio");
+    assert.equal(post.tournamentSummary.rounds[0].matches[0].winner, "Caio");
+    assert.equal((await F.list())[code].status, "finished");
+});

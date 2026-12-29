@@ -65,6 +65,10 @@
         const meta = await F.meta(code);
         if (!meta) throw Error("Torneio não encontrado.");
         title(meta);
+        if (meta.status === "finished" || meta.status === "cancelled") {
+            content.replaceChildren(el("p", "tm-hint", meta.status === "finished" ? "Este torneio foi encerrado. Consulte o pódio e histórico pelo torneio." : "Torneio cancelado. Aguarde o administrador reabrir."));
+            return;
+        }
         const resumed = await F.resumePlayer(code);
         if (resumed && await enter(resumed.pid, false)) return;
         await loginScreen(meta);
@@ -193,6 +197,12 @@
         signature = JSON.stringify(v);
         const { meta, record, state: st } = v, spec = record.spec;
         title(meta, names(meta, spec.a) + " × " + names(meta, spec.b));
+        if (meta.status !== "running") {
+            clock = null; clockStart = 0;
+            content.replaceChildren(el("p", "tm-hint", meta.status === "finished" ? "Torneio encerrado. Consulte o histórico no torneio." :
+                meta.status === "cancelled" ? "Torneio cancelado. Aguarde a reabertura." : "Aguardando o início do torneio."));
+            return;
+        }
         const phaseKey = [pid, v.room, st.phase, st.fightNo, v.action?.kind || ""].join(":");
         if (phaseKey !== selectionKey) { selectionKey = phaseKey; shortlist = selectedHero = ""; }
         if (shortlist && !v.action?.heroes.includes(shortlist)) shortlist = "";
@@ -217,7 +227,8 @@
             const map = mapCard(spec, meta); if (map) fragment.append(map);
             const judge = el("div", "judge-buttons");
             [spec.a, spec.b].forEach(p => judge.append(btn("Venceu " + names(meta, p), () => {
-                if (window.confirm("Registrar a vitória de " + names(meta, p) + "?")) action("report", p);
+                if (window.confirm("Registrar a vitória de " + names(meta, p) + " no combate " + st.fightNo + "?"))
+                    action("report", { value: p, room: v.room, fightNo: st.fightNo, phase: st.phase });
             })));
             fragment.append(judge);
         } else if (v.action) {
@@ -237,7 +248,7 @@
                 }
                 const hero = selectedHero;
                 confirm.disabled = true;
-                await action("choose", hero);
+                await action("choose", { value: hero, room: v.room, fightNo: st.fightNo, phase: st.phase });
                 confirm.disabled = !selectedHero;
             }, "tm-choice-confirm");
             function updateSelection() {

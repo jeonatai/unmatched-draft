@@ -11,8 +11,10 @@ const CHANGELOG = {
     versions: [
         {
             version: 'V0.9.9.5',
-            rev: 4,
+            rev: 5,
             items: [
+                { icon: '🛠️', text: 'Recupere torneios travados, conclua escolhas pendentes das semifinais e finalize manualmente sem apagar o histórico.' },
+                { icon: '🏆', text: 'Em Ferramentas, registre torneios realizados fora do site, com participantes, pódio e confrontos opcionais.' },
                 { icon: '👥', text: 'Mescle nomes no ranking sem alterar as partidas originais.' },
                 { icon: '🏆', text: 'Novos torneios têm resumo no feed, histórico e troféus de 1º a 3º nos perfis.' },
                 { icon: '🎲', text: 'Sorteio direto, sem roleta: personagens menos sorteados recebem prioridade, sem repetir os heróis das salas abertas.' },

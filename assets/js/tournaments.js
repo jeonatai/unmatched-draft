@@ -96,6 +96,14 @@
                 button("Entrar com código", joinForm), button("Testar com NPCs", () => requireAdmin(testForm))));
         const open = card("Torneios abertos"), list = el("div", "t-open-list");
         open.append(list); content.append(open);
+        const recovery = card("Recuperação de torneios"), recoveryList = el("div", "t-open-list");
+        recovery.append(help("Administradores podem reabrir torneios cancelados ou encerrar torneios com o pódio real sem apagar o histórico."), recoveryList,
+            actions(button("Localizar torneio pelo código", joinForm))); content.append(recovery);
+        if (F.list && F.adminUser) Promise.all([F.list(), F.adminUser()]).then(([index, admin]) => {
+            if (!admin || state.screen !== "menu") return;
+            Object.values(index).filter(t => t.status === "cancelled").sort((a, b) => b.date - a.date).forEach(t =>
+                recoveryList.append(button(t.title + " · Cancelado · " + t.code.toUpperCase(), () => run(() => openLobby(t.code)))));
+        }).catch(() => {});
         if (F.list) F.list().then(index => {
             if (state.screen !== "menu") return;
             const entries = Object.values(index).filter(t => ["setup", "running"].includes(t.status))
@@ -108,7 +116,7 @@
     function remember(code) { try { localStorage.setItem("unmatched_tournament_seen_" + code, "1"); } catch (_) {} }
     function requireAdmin(next) {
         run(async () => {
-            if (await F.adminUser()) { next(); return; }
+            if (await F.adminUser()) { await next(); return; }
             adminLogin(next);
         });
     }
@@ -123,6 +131,84 @@
             await F.adminLogin(email.value, pass.value); pass.value = ""; await next();
         }); });
         content.append(form); email.focus();
+    }
+    function placementFields(meta, initial = {}) {
+        const opts = [["", "Selecione"], ...Object.entries(meta.players).map(([id, p]) => [id, p.name])];
+        const first = select(opts, initial.first || ""), second = select(opts, initial.second || "");
+        const third = select([["", "Não informado / sem disputa"], ...opts.slice(1)], initial.third || "");
+        first.required = second.required = true;
+        return { nodes: [field("Campeão (1º lugar)", first), field("Vice-campeão (2º lugar)", second),
+            ...(Object.keys(meta.players).length >= 3 ? [field("3º lugar (opcional)", third)] : [])],
+            read: () => ({ first: first.value, second: second.value, third: third.value || null }) };
+    }
+    function manualTournamentForm() {
+        screen("manualTournament", "Adicionar torneio manualmente");
+        const form = el("form", "t-form"), nameInput = input("text"), date = input("datetime-local", localDate(Date.now()));
+        const names = el("textarea", "t-input"); names.rows = 6; names.placeholder = "Um nome por linha";
+        nameInput.maxLength = 80; nameInput.required = date.required = names.required = true;
+        const system = select([["single", "Eliminação normal"], ["double", "Dupla eliminação"], ["swiss", "Sistema suíço"]]);
+        const next = el("button", "", "Continuar"); next.type = "submit";
+        form.append(help("Registre um torneio já realizado no histórico e no pódio, sem criar novas partidas ou alterar estatísticas individuais."),
+            field("Nome do torneio", nameInput), field("Data de realização", date), field("Sistema", system),
+            field("Participantes (2 a 32, um por linha)", names), actions(next, button("Voltar", menu)));
+        form.addEventListener("submit", e => { e.preventDefault(); run(async () => {
+            const list = names.value.split(/\r?\n/).map(x => x.trim().replace(/\s+/g, " ")).filter(Boolean);
+            C.assert(list.length >= 2 && list.length <= 32 && list.every(x => x.length <= 40 && !/[<>\u0000-\u001f]/.test(x)) &&
+                new Set(list.map(C.norm)).size === list.length, "Informe de 2 a 32 nomes diferentes.");
+            const data = { title: nameInput.value.trim(), date: new Date(date.value).getTime(), names: list, elimination: system.value, code: C.code() };
+            C.assert(data.title && data.title.length <= 80 && Number.isSafeInteger(data.date) && data.date > 0 && data.date <= Date.now(), "Informe título e data válidos.");
+            manualTournamentResults(data);
+        }); });
+        content.append(form);
+    }
+    function manualTournamentResults(data) {
+        screen("manualTournamentResults", "Resultados do torneio");
+        const meta = { players: Object.fromEntries(data.names.map((name, i) => ["p" + i, { name }])) };
+        const places = placementFields(meta), form = el("form", "t-form"), history = el("div", "t-stack"), items = [];
+        const opts = [["", "Selecione"], ...Object.entries(meta.players).map(([id, p]) => [id, p.name])];
+        function add() {
+            const row = card("Confronto"), round = input("number", "1"), a = select(opts, ""), b = select(opts, ""), winner = select(opts, "");
+            round.min = "1"; round.max = "64"; round.required = a.required = b.required = winner.required = true;
+            const item = { round, a, b, winner }; items.push(item);
+            row.append(field("Rodada", round), field("Jogador 1", a), field("Jogador 2", b), field("Vencedor", winner),
+                actions(button("Remover confronto", () => { items.splice(items.indexOf(item), 1); row.remove(); })));
+            history.append(row);
+        }
+        const submit = el("button", "", "Publicar torneio"); submit.type = "submit";
+        form.append(help(data.title + " · " + dateText(data.date)), ...places.nodes,
+            help("Histórico opcional: registre somente os confrontos e vencedores que você conhece."),
+            history, actions(button("Adicionar confronto", add)), actions(submit, button("Voltar", manualTournamentForm)));
+        form.addEventListener("submit", e => { e.preventDefault(); run(async () => {
+            const placements = C.manualPlacements(meta, places.read());
+            const fights = items.map(x => ({ round: Number(x.round.value), a: x.a.value, b: x.b.value, winner: x.winner.value }));
+            C.manualArchive({ ...data, placements, history: fights }, "preview");
+            if (!window.confirm("Publicar o torneio e seu pódio? Nenhuma partida individual será criada.")) return;
+            const code = await F.createManual({ ...data, placements, history: fights });
+            await openLobby(code); message("Torneio registrado com sucesso.");
+        }); });
+        content.append(form);
+    }
+    function manualFinishForm(b) {
+        screen("manualFinish", "Finalizar manualmente");
+        const form = el("form", "t-form"), places = placementFields(b.meta, b.meta.placements || {}), decisions = [];
+        const submit = el("button", "", "Confirmar encerramento"); submit.type = "submit";
+        form.append(help("Informe o pódio real de " + b.meta.title + ". As rodadas, salas, sorteios e resultados existentes serão mantidos. Confrontos sem resultado conhecido ficam pendentes."),
+            ...places.nodes);
+        const pending = el("details", "t-card t-stack"); pending.append(el("summary", "", "Registrar vencedores de confrontos pendentes (opcional)"));
+        for (const [round, pairs] of Object.entries(b.schedule || {})) for (const p of Object.values(pairs || {})) {
+            const m = b.matches?.[p.room]; if (!m?.spec || C.matchState(m.spec, m).phase === "finished") continue;
+            const choice = select([["", "Sem resultado registrado"], [p.a, name(b.meta, p.a)], [p.b, name(b.meta, p.b)]], "");
+            pending.append(field(C.roundLabel(b.meta, round) + " · " + name(b.meta, p.a) + " × " + name(b.meta, p.b), choice));
+            decisions.push({ room: p.room, choice });
+        }
+        if (decisions.length) form.append(pending);
+        form.append(actions(submit, button("Voltar", () => run(() => adminPanel()))));
+        form.addEventListener("submit", e => { e.preventDefault(); run(async () => {
+            const result = C.manualPlacements(b.meta, places.read());
+            if (!window.confirm("Encerrar este torneio com o pódio informado? Os confrontos deixarão de aceitar novos resultados.")) return;
+            await F.finishManual(b.code, result, decisions.filter(x => x.choice.value).map(x => ({ room: x.room, winner: x.choice.value }))); await adminPanel(); message("Pódio publicado. Histórico preservado.");
+        }); });
+        content.append(form);
     }
     function joinForm() {
         screen("join", "Entrar no torneio");
@@ -264,16 +350,22 @@
             actions(button("Copiar convite", copyInvite), button("Voltar ao menu", menu)));
         if (isAdmin) c.append(actions(button("Painel do administrador", () => run(() => adminPanel()))));
         else c.append(actions(button("Acesso de administrador", () => adminLogin(() => openLobby(state.code)))));
+        if (meta.manualFinish) c.append(help(meta.manualArchive ? "Registro manual de torneio realizado." : "Torneio encerrado manualmente; os resultados existentes foram preservados."));
+        if (meta.status === "finished" && meta.placements?.first) {
+            const link = el("a", "t-secondary", "Ver resumo e histórico"); link.href = "tournament-summary.html?t=" + encodeURIComponent(state.code);
+            c.append(link);
+        }
         content.append(c);
         const roster = card("Jogadores");
         Object.entries(meta.players).forEach(([id, p]) => {
             const row = el("div", "t-roster-item");
-            row.append(button(p.name + (id === own ? " · você" : ""), () => playerLoginForm(id, p, !!members[id])),
+            if (meta.status === "finished" || meta.status === "cancelled") row.append(el("span", "", p.name));
+            else row.append(button(p.name + (id === own ? " · você" : ""), () => playerLoginForm(id, p, !!members[id])),
                 el("small", "", (members[id] ? "Cadastrado" : "Aguardando senha") +
                     (drawn[poolRound || 1]?.[id] ? " · Sorteou" : "")));
             roster.append(row);
         }); content.append(roster);
-        if (own) {
+        if (own && ["setup", "running"].includes(meta.status)) {
             const mine = card("Seu espaço · " + name(meta, own));
             const picking = semifinal?.public?.status === "picking" && String(poolRound).startsWith("sd");
             if (picking) {
@@ -290,9 +382,9 @@
                     } else mine.append(actions(button("Continuar sem pré-escolha", () => run(async () => {
                         await F.chooseSemifinal(state.code, own, "-"); await refreshLobby(true);
                     }), "")));
-                } else mine.append(help("Aguardando a escolha de " + name(meta, turn) + "."));
+                } else mine.append(help(turn ? "Aguardando a escolha de " + name(meta, turn) + "." : "Escolhas concluídas. Aguardando o administrador finalizar o sorteio."));
             }
-            if (!picking && !String(poolRound).startsWith("sd") && poolRound && ["setup", "running"].includes(meta.status) && !drawn[poolRound]?.[own])
+            if (!picking && poolRound && ["setup", "running"].includes(meta.status) && !drawn[poolRound]?.[own])
                 mine.append(actions(button("Sortear meus personagens", () => run(async () => {
                     await F.draw(state.code, own, poolRound); await refreshLobby(true);
                 }), "")));
@@ -305,8 +397,8 @@
             content.append(mine);
         }
         if (semifinal?.error) content.append(help(semifinal.error));
-        else if (semifinal?.public?.status === "picking") content.append(draftSummary(meta, semifinal));
-        if (meta.elimination === "swiss") content.append(standingsCard(meta, C.publicStandings(meta, liveMatches)));
+        else if (["setup", "running"].includes(meta.status) && semifinal?.public?.status === "picking") content.append(draftSummary(meta, semifinal));
+        if (meta.elimination === "swiss" && !meta.manualArchive) content.append(standingsCard(meta, C.publicStandings(meta, liveMatches)));
         if (meta.placements?.first) content.append(podiumCard(meta, meta.placements));
         else if (meta.champions?.length) content.append(card("Campeão: " + meta.champions.map(id => name(meta, id)).join(", ")));
     }
@@ -406,28 +498,37 @@
     function adminBack() { return button("Voltar ao torneio", () => run(() => openLobby(state.code))); }
     async function adminPanel(supplied) {
         let b = supplied || await F.bundle(state.code);
-        if (F.prepareArena && Object.values(b.matches || {}).some(m => m.spec?.round === b.meta.round &&
+        const warnings = [], open = ["setup", "running"].includes(b.meta.status);
+        if (open && F.prepareArena && Object.values(b.matches || {}).some(m => m.spec?.round === b.meta.round &&
             C.matchState(m.spec, m).phase !== "finished" && (!m.spec.entryCode || !m.spec.map || !m.spec.first))) {
-            await F.prepareArena(b.code); b = await F.bundle(b.code);
+            try { await F.prepareArena(b.code); b = await F.bundle(b.code); }
+            catch (e) { warnings.push("Preparação das salas: " + friendly(e)); }
         }
         const a = C.analyze(b.meta, b.schedule, b.matches || {}), scroll = content.scrollTop || 0;
         if (b.meta.status === "running" && b.meta.elimination === "swiss" && a.complete &&
             a.nextStage === "semifinal" && a.current >= Number(b.meta.swissRounds) && !b.meta.semifinalRound) {
             try { await F.autoPair(b.code); return adminPanel(); }
-            catch (e) { message(friendly(e)); }
+            catch (e) { warnings.push("Preparação das semifinais: " + friendly(e)); }
         }
-        if (b.semifinalDraft?.public?.status === "picking" && !C.draftTurn(b.semifinalDraft)) {
-            await F.completeSemifinalDraft(b.code); return adminPanel();
+        if (open && b.semifinalDraft?.public?.status === "picking" && !C.draftTurn(b.semifinalDraft)) {
+            try { await F.completeSemifinalDraft(b.code); return adminPanel(); }
+            catch (e) { warnings.push("Sorteio das semifinais: " + friendly(e)); }
         }
         screen("admin", "Painel do administrador"); state.last = JSON.stringify(b); lastAdminFetch = Date.now();
         const top = card(b.meta.title);
         top.append(help("Código do torneio: " + b.code.toUpperCase() + " · Rodada " + b.meta.round),
             actions(button("Copiar convite", copyInvite), adminBack()));
         content.append(top);
+        if (warnings.length) content.append(help(warnings.join(" · ")));
+        if (b.meta.manualFinish) {
+            content.append(help(b.meta.manualArchive ? "Registro manual de torneio realizado." : "Encerramento manual. Histórico preservado."));
+            const link = el("a", "t-secondary", "Ver resumo e histórico"); link.href = "tournament-summary.html?t=" + encodeURIComponent(b.code); content.append(link);
+        }
         if (b.semifinalDraft) content.append(draftSummary(b.meta, b.semifinalDraft));
         const people = el("details", "t-card t-stack"); people.append(el("summary", "", "Participantes · " + Object.keys(b.meta.players).length));
         Object.entries(b.meta.players).forEach(([pid, p]) => {
             const row = el("div", "t-roster-item t-title-row");
+            if (b.meta.manualArchive) { row.append(el("span", "", p.name), button("Renomear", () => renameForm(b, pid))); people.append(row); return; }
             row.append(el("span", "", p.name + " · " + (b.members?.[pid] ? "Cadastrado" : "Aguardando senha")
                 + (b.drawn?.[b.assignments?.[pid]?.poolRound || (b.meta.heroMode === "fixed" ? 1 : Math.max(1, b.meta.round))]?.[pid] ? " · Sorteou" : "")),
                 actions(button("Renomear", () => renameForm(b, pid)), button("Liberar outro aparelho", () => run(async () => {
@@ -435,8 +536,24 @@
                     await F.resetPassword(b.code, pid); await adminPanel();
                 })))); people.append(row);
         }); content.append(people);
-        if (b.meta.elimination === "swiss") content.append(standingsCard(b.meta, a.ranking));
+        if (b.meta.elimination === "swiss" && !b.meta.manualArchive) content.append(standingsCard(b.meta, a.ranking));
         const controls = card("Controle do torneio");
+        if (open && b.semifinalDraft?.public?.status === "picking") {
+            const pending = !!C.draftTurn(b.semifinalDraft);
+            controls.append(help(pending ? "Se alguém não conseguir escolher, o administrador pode completar apenas as escolhas pendentes." : "Todas as escolhas foram registradas. Conclua o sorteio."),
+                actions(button(pending ? "Completar escolhas pendentes" : "Concluir sorteio das semifinais", () => run(async () => {
+                    if (pending && !window.confirm("Sortear as escolhas pendentes, preservando as já confirmadas?")) return;
+                    await F.completeSemifinalDraft(b.code, pending); await adminPanel();
+                }), "")));
+        }
+        if (["setup", "running", "cancelled"].includes(b.meta.status) || b.meta.manualFinish) {
+            controls.append(actions(button(b.meta.status === "finished" ? "Corrigir pódio manual" : "Finalizar manualmente", () => manualFinishForm(b))));
+            if (open) controls.append(help("Se a rodada travar, repare os vínculos das salas sem alterar confrontos ou resultados."),
+                actions(button("Reparar rodada atual", () => run(async () => {
+                    const problems = await F.recoverRound(b.code); await adminPanel();
+                    message(problems.length ? "Vínculos atualizados. Pendências: " + problems.join(" ") : "Vínculos e painel ao vivo sincronizados.");
+                }))));
+        }
         if (b.meta.status === "setup" && !b.meta.round)
             controls.append(actions(button("Preparar primeira rodada", () => run(async () => { await F.autoPair(b.code); await adminPanel(); }), "")));
         if (b.meta.status === "setup" && b.meta.round === 1) {
@@ -505,7 +622,7 @@
         if (b.meta.status === "running" && !a.complete && b.meta.elimination === "swiss" &&
             a.current <= Number(b.meta.swissRounds)) {
             const pending = Object.values(b.schedule?.[a.current] || {}).filter(p => p.room &&
-                C.matchState(b.matches[p.room].spec, b.matches[p.room]).phase !== "finished");
+                b.matches?.[p.room]?.spec && C.matchState(b.matches[p.room].spec, b.matches[p.room]).phase !== "finished");
             if (pending.length) controls.append(actions(button("Pular pendentes da rodada", () => run(async () => {
                 if (!window.confirm("Pular os confrontos pendentes sem atribuir pontos?")) return;
                 await F.resolveMatches(b.code, pending.map(p => ({ room: p.room, winner: null }))); await adminPanel();
@@ -514,7 +631,7 @@
         if (b.meta.status === "running" && a.finished)
             controls.append(actions(button("Finalizar torneio", () => run(async () => { await F.finish(b.code); await adminPanel(); }), "")));
         if (a.finished && !a.placements) controls.append(help("Classificação final: " + nameList(b.meta, a.champions)));
-        if (b.meta.elimination === "swiss")
+        if (b.meta.elimination === "swiss" && !b.meta.manualArchive)
             controls.append(help("Pontuação: " + Object.keys(b.meta.players).sort((x, y) => a.points[y] - a.points[x])
                 .map(p => name(b.meta, p) + " " + a.points[p]).join(" · ")));
         if (["setup", "running"].includes(b.meta.status))
@@ -534,16 +651,20 @@
             const current = Number(round) === Number(b.meta.round);
             const r = current ? card(C.roundLabel(b.meta, round)) : el("details", "t-card t-history-round");
             if (!current) r.append(el("summary", "", C.roundLabel(b.meta, round)));
-            const edit = el("details", "t-advanced"); edit.append(el("summary", "", "Opções da rodada"),
-                actions(button("Corrigir confrontos", () => pairEditor(b, Number(round), true)))); r.append(edit);
+            if (open) {
+                const edit = el("details", "t-advanced"); edit.append(el("summary", "", "Opções da rodada"),
+                    actions(button("Corrigir confrontos", () => pairEditor(b, Number(round), true)))); r.append(edit);
+            }
             for (const p of Object.values(pairs)) {
                 if (!p.b) { r.append(help(name(b.meta, p.a) + " · Folga")); continue; }
-                const m = b.matches?.[p.room], st = C.matchState(m.spec, m), row = card(name(b.meta, p.a) + " × " + name(b.meta, p.b));
+                const m = b.matches?.[p.room], row = card(name(b.meta, p.a) + " × " + name(b.meta, p.b));
+                if (!m?.spec) { row.append(help("Registro de sala ausente. O confronto foi preservado; use o encerramento manual se não puder recuperar seu resultado.")); r.append(row); continue; }
+                const st = C.matchState(m.spec, m);
                 row.classList.add("t-match");
                 if (p.placement) row.append(help(C.placementLabel(p.placement)));
                 if (m.spec.map) row.append(help("Mapa · " + m.spec.map.nome + " · Primeiro · " + name(b.meta, m.spec.first)));
                 row.append(help("Sala " + (m.spec.entryCode || p.room).toUpperCase() + " · " + phaseLabel(st.phase) + " · " + st.score[p.a] + " × " + st.score[p.b]));
-                row.append(roomCodeControl(b, p.room));
+                if (open) row.append(roomCodeControl(b, p.room));
                 const options = el("details", "t-advanced"); options.append(el("summary", "", "Opções da sala"));
                 options.append(actions(button("Copiar código", () => {
                     const value = (m.spec.entryCode || p.room).toUpperCase();
@@ -556,8 +677,10 @@
                     options.append(actions(button("Alterar decisão do admin", () => resolveForm(b, p.room))));
                 if (st.administrative) options.append(help(st.skipped ? "Confronto pulado pelo administrador." :
                     "Vencedor definido pelo administrador: " + name(b.meta, st.winner)));
-                st.fights.forEach(f => options.append(help("Combate " + f.number + " · " + name(b.meta, f.winner) + " · " + duration(f.durationMs)),
-                    actions(button("Corrigir resultado", () => resultForm(b, p.room, f)))));
+                st.fights.forEach(f => {
+                    options.append(help("Combate " + f.number + " · " + name(b.meta, f.winner) + " · " + duration(f.durationMs)));
+                    if (!b.meta.manualFinish) options.append(actions(button("Corrigir resultado", () => resultForm(b, p.room, f))));
+                });
                 row.append(options);
                 r.append(row);
             }
@@ -859,6 +982,7 @@
     function scheduleLive() {
         clearTimeout(livePoll); livePoll = setTimeout(updateLive, 600);
     }
+    $("btn-go-add-tournament")?.addEventListener("click", () => { if (!dialog.open) dialog.showModal(); requireAdmin(manualTournamentForm); });
     $("btn-go-tournament")?.addEventListener("click", () => { if (!dialog.open) dialog.showModal(); menu(); });
     $("t-close")?.addEventListener("click", () => dialog.close());
     dialog?.addEventListener("close", () => { stopWatching(); state.screen = ""; });

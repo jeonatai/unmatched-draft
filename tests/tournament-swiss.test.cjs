@@ -123,3 +123,34 @@ test("não inicia antes dos sorteios e permite escolha manual", () => {
     S.autoDraft(s, random);
     assert.equal(C.matchState(s.matches[room].spec, s.matches[room]).phase, "playing");
 });
+
+test("pareamento suíço válido em 720 torneios, incluindo número ímpar e 32 rodadas", () => {
+    let seed = 27642;
+    const rng = n => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % n);
+    for (let count = 2; count <= 32; count++) for (let iteration = 0; iteration < (count <= 8 ? 24 : 23); iteration++) {
+        const meta = C.create(input({ names: Array.from({ length: count }, (_, i) => "J" + i), swissRounds: 32 }), "admin", heroes);
+        const schedule = {}, matches = {};
+        for (let r = 1; r <= 32; r++) {
+            const a = r === 1 ? null : C.analyze(meta, schedule, matches);
+            const pairs = C.suggestPairs(meta, a, rng);
+            assert(C.validatePairs(meta, a, pairs), count + " jogadores, rodada " + r);
+            schedule[r] = Object.fromEntries(pairs.map(([a, b], i) => {
+                const room = "r" + r + "m" + i;
+                if (b) matches[room] = { spec: { a, b, mode: "single" }, results: { 1: { winner: rng(2) ? a : b } } };
+                return ["m" + i, { a, b, ...(b ? { room } : {}) }];
+            }));
+        }
+        const a = C.analyze(meta, schedule, matches);
+        assert(Math.max(...Object.values(a.byes)) - Math.min(...Object.values(a.byes)) <= 1);
+    }
+});
+test("a segunda folga deve ir a quem recebeu menos, inclusive após todos terem recebido uma", () => {
+    const meta = C.create(input({ names: ["A", "B", "C"] }), "admin", heroes);
+    const a = { current: 4, nextStage: "swiss", active: ["p0", "p1", "p2"], points: {}, byes: { p0: 2, p1: 1, p2: 1 }, opponents: {}, meetings: {} };
+    assert.throws(() => C.validatePairs(meta, a, [["p0", null], ["p1","p2"]]), /menos folgas/);
+    assert(C.validatePairs(meta, a, C.suggestPairs(meta, a, random)));
+});
+test("dupla eliminação não admite folgas excedentes na primeira rodada", () => {
+    const meta = C.create(input({ names: ["A","B","C","D","E"], elimination: "double" }), "admin", heroes);
+    assert.throws(() => C.validatePairs(meta, null, [["p0","p1"],["p2",null],["p3",null],["p4",null]]), /folga/);
+});

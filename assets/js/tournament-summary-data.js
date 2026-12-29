@@ -17,15 +17,23 @@
                 const m = p.room && matches?.[p.room], spec = m?.spec || { ...p, round };
                 const st = m ? core.matchState(spec, m) : null;
                 const stage = core.feedStage(meta, spec) || (!p.b ? "Folga" : "");
-                return { stage, a: name(p.a), b: name(p.b), winner: name(st?.winner),
+                return { stage, a: name(p.a), b: name(p.b), winner: name(p.b ? st?.winner : p.a),
+                    ...(p.b && !st?.winner && !st?.skipped ? { pending: true } : {}),
                     skipped: !!st?.skipped, map: spec.map?.nome || "",
                     fights: (st?.fights || []).map(f => ({ number: f.number, winner: name(f.winner),
                         heroA: f.heroes?.[spec.a] || "", heroB: f.heroes?.[spec.b] || "",
                         durationMs: Math.max(0, Number(f.durationMs) || 0) })) };
             })
         }));
+        const history = meta.manualArchive ? Object.entries(meta.manualHistory || {}).sort(([a], [b]) => Number(a) - Number(b))
+            .filter(([, matches]) => matches).map(([round, matches]) => ({
+                round: Number(round), label: "Rodada " + round,
+                matches: Object.values(matches).map(m => ({ a: name(m.a), b: name(m.b), winner: name(m.winner), fights: [] }))
+            })) : rounds;
         return { kind: "tournament-summary", timestamp: Number(meta.finishedAt) || now,
-            tournamentSummary: { code, title: meta.title, podium, rounds } };
+            tournamentSummary: { code, title: meta.title, podium, rounds: history,
+                ...(meta.manualFinish ? { manualFinish: true } : {}), ...(meta.manualArchive ? { manualArchive: true } : {}),
+                participants: Object.values(meta.players).map(p => p.name) } };
     }
     function awards(posts, resolve = x => x) {
         const result = new Map();

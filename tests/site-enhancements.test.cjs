@@ -134,3 +134,32 @@ test("sala antiga em sorteio avança automaticamente preservando reservas válid
     assert.equal(new Set([...next.p1Cards,...next.p2Cards].map(h=>h.nome)).size,4);
     assert(![...next.p1Cards,...next.p2Cards].some(h=>h.nome===names[1]));
 });
+
+test("encerramento manual mantém partidas reais e deixa confronto pendente sem vitória inventada", () => {
+    const meta = C.manualArchive({ title: "Copa", date: 1000, names: ["Ana", "Bia", "Caio"], elimination: "single",
+        placements: { first: "p0", second: "p1", third: "p2" } }, "admin");
+    delete meta.manualArchive;
+    const schedule = { 1: { m0: { a: "p0", b: "p1", room: "a" }, m1: { a: "p2" } },
+        2: { m0: { a: "p0", b: "p2", room: "b" } } };
+    const matches = { a: { spec: { a: "p0", b: "p1", mode: "single", round: 1 }, results: { 1: { winner: "p0", durationMs: 5000 } } },
+        b: { spec: { a: "p0", b: "p2", mode: "single", round: 2 } } };
+    const previous = JSON.stringify({ schedule, matches });
+    const a = C.analyze(meta, schedule, matches);
+    assert(a.finished); assert.equal(a.complete, false); assert.equal(a.placements.first, "p0");
+    const post = S.build("abcdef23", meta, schedule, matches, C);
+    assert.equal(post.tournamentSummary.rounds[0].matches[0].fights[0].winner, "Ana");
+    assert.equal(post.tournamentSummary.rounds[1].matches[0].pending, true);
+    assert.equal(post.tournamentSummary.rounds[1].matches[0].winner, "");
+    assert.equal(JSON.stringify({ schedule, matches }), previous);
+});
+test("registro manual aceita 32 participantes sem depender de heróis, valida pódio e não duplica estatísticas", () => {
+    const input = { title: "Copa", date: 1000, names: Array.from({ length: 32 }, (_, i) => "J" + i), elimination: "swiss",
+        placements: { first: "p0", second: "p1", third: "p3" }, history: [{ round: 2, a: "p0", b: "p1", winner: "p0" }] };
+    const meta = C.manualArchive(input, "admin");
+    const post = S.build("abcdef23", meta, {}, {}, C);
+    assert.equal(meta.status, "finished"); assert.equal(post.tournamentSummary.participants.length, 32);
+    assert.equal(post.tournamentSummary.rounds[0].matches[0].winner, "J0");
+    assert.deepEqual(G.expand(post), []); assert.deepEqual(S.awards({ post }).get("J0"), [1, 0, 0]);
+    assert.throws(() => C.manualArchive({ ...input, placements: { first: "p0", second: "p0" } }, "admin"));
+    assert.throws(() => C.manualArchive({ ...input, history: [{ round: 1, a: "p0", b: "p1", winner: "p2" }] }, "admin"));
+});
