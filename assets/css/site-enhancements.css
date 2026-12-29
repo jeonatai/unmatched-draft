@@ -35,8 +35,8 @@
 @media(max-width:500px){.summary-page{padding:14px}.summary-page .place{flex-basis:25%;padding:.6rem;font-size:.85rem}.summary-podium-inline span{white-space:normal}}
 
 
-/* Identificador fixo, separado do nome usado pelas estatísticas. */
-.hero-draw-number{display:inline-block;align-self:center;max-width:100%;margin:.15rem 0;padding:.12rem .45rem;border-radius:8px;background:#2b2430;border:1px solid #ff6b7c;color:#ffadb7;font-size:.72rem;font-weight:700;line-height:1.2;white-space:nowrap}
+/* O número do catálogo continua no sorteador, mas não aparece nos cards. */
+.hero-draw-number{display:none!important}
 
 .series-results{margin:1rem 0;padding:.8rem;border:1px solid #343a46;border-radius:12px;background:#1a1b21;text-align:left}
 .series-results[hidden]{display:none}
