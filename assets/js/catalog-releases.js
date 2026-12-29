@@ -1,5 +1,5 @@
-/* Catálogo de futuras caixas. Só uma liberação confirmada pelo servidor as inclui
- * nos catálogos usados para sorteios, rankings, seleção de heróis e mapas. */
+/* Catálogo de lançamentos. Caixas oficialmente disponíveis são ativadas no código;
+ * caixas futuras precisam de liberação confirmada pelo servidor. */
 (function (root, factory) {
     const api = factory();
     if (typeof module === "object" && module.exports) module.exports = api;
@@ -39,8 +39,14 @@
     }
     Object.freeze(pending);
     const sizes = ["geral", "grande", "pequena"];
+    // Liberação oficial solicitada em 29/12/2026. Não depende do Firebase.
+    // Preservamos a classificação dos mapas se já tiver sido confirmada no banco.
+    const officialReleases = Object.freeze({
+        "battle-of-legends-volume-3": Object.freeze({ releasedAt: 1798562675868, map1: "geral", map2: "geral" }),
+        "lee-vs-ali": Object.freeze({ releasedAt: 1798562675868, map1: "geral", map2: "geral" })
+    });
     function records(raw) {
-        const result = {};
+        const result = Object.fromEntries(Object.entries(officialReleases).map(([id, r]) => [id, { ...r }]));
         for (const box of pending) {
             const r = raw?.[box.id];
             if (Number.isSafeInteger(r?.releasedAt) && r.releasedAt > 0 && sizes.includes(r.map1) && sizes.includes(r.map2))

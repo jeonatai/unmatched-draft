@@ -11,9 +11,9 @@ const CHANGELOG = {
     versions: [
         {
             version: 'V0.9.9.5',
-            rev: 6,
+            rev: 7,
             items: [
-                { icon: '📦', text: 'Battle of Legends volume 3 e Lee vs Ali estão cadastradas como indisponíveis. O administrador poderá liberá-las em Ferramentas assim que chegarem.' },
+                { icon: '📦', text: 'Battle of Legends volume 3 e Lee vs Ali foram liberadas! Seis novos heróis e quatro mapas já estão disponíveis para novas partidas e torneios.' },
                 { icon: '🛠️', text: 'Recupere torneios travados, conclua escolhas pendentes das semifinais e finalize manualmente sem apagar o histórico.' },
                 { icon: '🏆', text: 'Em Ferramentas, registre torneios realizados fora do site, com participantes, pódio e confrontos opcionais.' },
                 { icon: '👥', text: 'Mescle nomes no ranking sem alterar as partidas originais.' },

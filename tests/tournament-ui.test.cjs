@@ -163,3 +163,12 @@ test("Ferramentas exige senha e permite liberar somente uma caixa de cada vez", 
     assert(p.find("button", "Liberar Lee vs Ali"));
     assert(!p.find("button", "Liberar Battle of Legends volume 3"));
 });
+
+test("Ferramentas mostra ambas as caixas oficiais como disponíveis", async () => {
+    const records = require("../assets/js/catalog-releases.js").records(null);
+    const p = page({ listCatalogReleases: async () => records }, { ensureAdmin: () => true });
+    p.ids["btn-go-release-boxes"].emit("click"); await settle();
+    assert.equal(p.all().filter(n => n.textContent === "Disponível").length, 2);
+    assert(!p.find("button", "Liberar Battle of Legends volume 3"));
+    assert(!p.find("button", "Liberar Lee vs Ali"));
+});

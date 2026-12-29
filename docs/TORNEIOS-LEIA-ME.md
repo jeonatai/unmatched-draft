@@ -68,7 +68,9 @@ Ajuste a lista às pastas reais do banco e publique o conteúdo do arquivo gerad
 
 ### Liberação de caixas novas
 
-Em Ferramentas → **Liberar caixas**, o administrador informa a senha do site e, se ainda não estiver autenticado, entra com sua conta Firebase de administrador de torneios. A disponibilidade é compartilhada entre todos os aparelhos em `catalogReleasesV1`. Nessa pasta, visitantes só leem; administradores autorizados podem criar um registro de liberação uma única vez, sem alterar ou apagar liberações já publicadas. A senha legada do site é apenas uma barreira de interface: a proteção real de escrita é o Firebase Authentication e as regras do banco.
+Battle of Legends volume 3 e Lee vs Ali estão oficialmente disponíveis desde 29/12/2026, inclusive quando a leitura do Firebase não está habilitada. Seus quatro mapas entram no sorteio geral; classificações válidas já registradas no servidor são preservadas.
+
+Para lançamentos futuros, em Ferramentas → **Liberar caixas**, o administrador informa a senha do site e, se ainda não estiver autenticado, entra com sua conta Firebase de administrador de torneios. A disponibilidade é compartilhada entre todos os aparelhos em `catalogReleasesV1`. Nessa pasta, visitantes só leem; administradores autorizados podem criar um registro de liberação uma única vez, sem alterar ou apagar liberações já publicadas. A senha legada do site é apenas uma barreira de interface: a proteção real de escrita é o Firebase Authentication e as regras do banco.
 
 Para habilitar a função em instalações existentes, faça backup das regras atuais do Realtime Database e use a página `tournament-setup.html` para mesclá-las com o fragmento atualizado. Publique as regras unificadas pelo Console Firebase. Não inclua `catalogReleasesV1` entre as pastas legadas de escrita pública.
 

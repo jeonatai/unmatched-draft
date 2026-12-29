@@ -6975,7 +6975,9 @@ window.addEventListener('DOMContentLoaded', () => {
         window.history.replaceState({ appScreen: 'screen-home' }, '', window.location.href);
     }
 
-    // Fonte compartilhada, sem valor local que permita liberar uma caixa só no aparelho.
+    // Lançamentos oficiais estão disponíveis mesmo antes da conexão com o banco.
+    applyCatalogReleases({});
+    // Liberações de futuras caixas e tamanhos confirmados no servidor.
     db.ref(CatalogReleases.path).on('value', snap => applyCatalogReleases(snap.val()), () => {});
     document.getElementById('btn-go-create').onclick = () => openBoxSelect('room');
 

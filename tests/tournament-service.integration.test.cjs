@@ -318,7 +318,7 @@ test("registra torneio anterior uma única vez, com histórico e pódio", async 
     assert.equal((await F.list())[code].status, "finished");
 });
 
-test("o serviço libera uma caixa sem mexer nas demais, valida o tamanho e impede usuários comuns", async () => {
+test("o serviço preserva liberações oficiais, valida o tamanho e impede usuários comuns", async () => {
     await F.adminLogout();
     await assert.rejects(F.releaseCatalogBox("lee-vs-ali", "geral", "grande"));
     await F.adminLogin("admin@example.org", "Senha-segura-123");
@@ -326,9 +326,10 @@ test("o serviço libera uma caixa sem mexer nas demais, valida o tamanho e imped
     await assert.rejects(F.releaseCatalogBox("outra-caixa", "geral", "grande"));
     const first = await F.releaseCatalogBox("lee-vs-ali", "geral", "grande");
     assert.equal(first["lee-vs-ali"].map2, "grande");
-    assert(!first["battle-of-legends-volume-3"]);
+    assert.equal(first["battle-of-legends-volume-3"].map1, "geral");
     const same = await F.releaseCatalogBox("lee-vs-ali", "pequena", "pequena");
     assert.deepEqual(same, first); // Não altera a disponibilidade ou o tamanho gravado.
     const publicDb = env.unauthenticatedContext().database();
     assert.equal((await publicDb.ref("catalogReleasesV1/lee-vs-ali/map2").get()).val(), "grande");
+    assert.equal((await publicDb.ref("catalogReleasesV1/battle-of-legends-volume-3").get()).val(), null);
 });

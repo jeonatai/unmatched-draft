@@ -82,6 +82,8 @@
         Core.assert(catalog, "Catálogo de caixas não carregado.");
         try { return catalog.records((await db("admin").ref(catalog.path).get()).val()); }
         catch (e) {
+            // Se todas as caixas já são oficiais, o painel não depende de novas regras.
+            if (permission(e) && catalog.locked({}).length === 0) return catalog.records({});
             if (permission(e)) throw Error("Atualize as regras do Firebase em tournament-setup.html para liberar caixas.");
             throw e;
         }
