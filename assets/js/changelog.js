@@ -10,6 +10,17 @@ const CHANGELOG = {
     title: 'Novidades da atualização',
     versions: [
         {
+            version: 'V1.0.0',
+            rev: 1,
+            items: [
+                { icon: '🎲', text: 'Sorteio mais imprevisível em todas as salas: qualquer herói livre pode sair, com chance um pouco maior para quem saiu menos. Os heróis novos deixaram de aparecer em quase toda partida.' },
+                { icon: '♻️', text: 'Heróis banidos voltam na hora ao sorteio das outras salas. Os que sobram do draft voltam quando cada jogador fecha sua escolha.' },
+                { icon: '📦', text: 'A tela de caixas mostra quantos personagens estão livres agora e quantos estão em uso em outras salas.' },
+                { icon: '🔁', text: 'A revanche evita repetir os personagens da partida anterior.' },
+                { icon: '🎨', text: 'Visual novo, com as cartas inteiras no draft, etapas no topo e seus personagens visíveis enquanto você espera.' }
+            ]
+        },
+        {
             version: 'V0.9.9.5',
             rev: 8,
             items: [

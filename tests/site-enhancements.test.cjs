@@ -107,18 +107,68 @@ test("sorteio direto reserva todas as vagas sem colisões ou alocação parcial"
     assert.equal(rooms.C.phase, "single-pick");
 });
 
-test("rotação compartilhada dá espaço a todos mesmo em sorteios repetidos", () => {
-    const catalog = vm.runInNewContext(fs.readFileSync(__dirname + "/../assets/js/hero-catalog.js", "utf8") + ";PERSONAGENS");
-    const counts = {}, all = [];
-    for (let i = 0; i < 63; i++) all.push(H.drawNumbered(catalog, 1, [], null, n => n - 1, counts)[0].numero);
-    assert.equal(new Set(all).size, 63);
-    assert.equal(Math.max(...Object.values(counts)), 1);
-    const chosen = H.drawNumbered(catalog, 2, [catalog[0].nome], null, () => 0, counts);
-    assert.equal(new Set(chosen.map(h => h.numero)).size, 2);
-    assert(chosen.every(h => h.numero !== 1));
-    const copy = { ...counts };
+const C0 = () => vm.runInNewContext(fs.readFileSync(__dirname + "/../assets/js/hero-catalog.js", "utf8") + ";PERSONAGENS");
+test("histórico ajusta as chances sem eliminar nenhum herói nem viciar nos novos", () => {
+    const catalog = C0(), names = catalog.slice(0, 10).map(h => h.nome);
+    // Nove heróis com 20 sorteios e um recém-lançado com 0.
+    const counts = Object.fromEntries(catalog.slice(0, 9).map(h => ["h" + h.numero, 20]));
+    const weights = H.rotationWeights(catalog.slice(0, 10).map(h => h.numero), counts);
+    assert(weights.every(w => w >= 1 && w <= 8));
+    assert(weights[9] > weights[0]);
+    let novo = 0; const seen = new Set();
+    for (let i = 0; i < 4000; i++) {
+        const hero = H.drawNumbered(catalog, 1, [], names, C.randomInt, { ...counts })[0];
+        seen.add(hero.nome); if (hero.nome === names[9]) novo++;
+    }
+    assert.equal(seen.size, 10);
+    assert(novo > 4000 * 0.15 && novo < 4000 * 0.7, "novo saiu " + novo);
+});
+test("distribuição continua equilibrada ao longo de muitos sorteios", () => {
+    const catalog = C0(), counts = {};
+    for (let i = 0; i < 500; i++) H.drawNumbered(catalog, 8, [], null, C.randomInt, counts);
+    const v = catalog.map(h => counts["h" + h.numero] || 0);
+    assert(Math.max(...v) - Math.min(...v) <= 12, Math.min(...v) + ".." + Math.max(...v));
+});
+test("falha no sorteio não altera o histórico", () => {
+    const catalog = C0(), counts = { h2: 3 }, copy = { ...counts };
     assert.throws(() => H.drawNumbered(catalog, 2, [], [catalog[1].nome], () => 0, counts), /não há personagens/i);
     assert.deepEqual(counts, copy);
+});
+
+const card = n => ({ nome: n });
+test("Melhor de 3 devolve banidos na hora e o restante na escolha final", () => {
+    const room = { mode: "bestof3", phase: "phase1-j1-save", p1Cards: ["A","B","C","D"].map(card), p2Cards: ["E","F","G","H"].map(card) };
+    const left = () => [...H.roomReservations(room)].sort().join("");
+    assert.equal(left(), "ABCDEFGH");
+    Object.assign(room, { phase: "phase2-j2-ban", p1Saved: card("A"), p2Saved: card("E"), p1Banned: card("F") });
+    assert.equal(left(), "ABCDEGH");
+    Object.assign(room, { phase: "phase3-j1-final", p2Banned: card("B") });
+    assert.equal(left(), "ACDEGH");
+    Object.assign(room, { phase: "phase3-j2-final", p1Final: ["A","C"].map(card) });
+    assert.equal(left(), "ACEGH");
+    Object.assign(room, { phase: "combat", p2Final: ["E","G"].map(card) });
+    assert.equal(left(), "ACEG");
+    room.phase = "post-game"; assert.equal(left(), "");
+});
+test("combate único, equipe e café com leite também devolvem o que não será usado", () => {
+    const r = room => [...H.roomReservations(room)].sort().join("");
+    assert.equal(r({ phase: "single-pick", p1Cards: ["A","B"].map(card), p2Cards: ["C","D"].map(card), p1Pick: card("A") }), "ACD");
+    const team = { phase: "team-pick-j1", teamPool: ["A","B","C","D","E"].map(card), teamBans: [card("B")], teamPicks: [null, null, null] };
+    assert.equal(r(team), "ACDE");
+    assert.equal(r({ ...team, phase: "team-combat", teamPicks: [null, card("A"), card("C")] }), "AC");
+    const cafe = { phase: "cafe-pick-b3", cafePicks: [null, ["A","B","C","D"].map(card)] };
+    assert.equal(r(cafe), "ABCD");
+    assert.equal(r({ ...cafe, phase: "combat", p1Cards: ["A","B","C","D"].map(card), p1Final: ["A","B"].map(card) }), "AB");
+});
+test("segunda sala sorteia só entre os livres das caixas filtradas, incluindo os banidos da primeira", () => {
+    const catalog = C0(), box = catalog.slice(0, 12).map(h => h.nome);
+    const rooms = { A: { phase: "phase1-j1-save", p1Cards: catalog.slice(0, 4), p2Cards: catalog.slice(4, 8) } };
+    assert.throws(() => H.drawNumbered(catalog, 8, H.activeHeroes(rooms, "B"), box, C.randomInt, {}), /são necessários 8 e há 4/);
+    Object.assign(rooms.A, { phase: "combat", p1Final: catalog.slice(0, 2), p2Final: catalog.slice(4, 6) });
+    for (let i = 0; i < 50; i++) {
+        const drawn = H.drawNumbered(catalog, 8, H.activeHeroes(rooms, "B"), box, C.randomInt, {}).map(h => h.nome).sort();
+        assert.deepEqual(drawn, [...box.slice(2, 4), ...box.slice(6, 12)].sort());
+    }
 });
 test("sala antiga em sorteio avança automaticamente preservando reservas válidas", () => {
     const app = fs.readFileSync(__dirname + "/../assets/js/app.js", "utf8");

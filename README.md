@@ -14,7 +14,9 @@
 
 ## Sorteio
 
-As salas comuns e o Sorteio Rápido sorteiam diretamente com números fixos do catálogo. O histórico de distribuição em `rooms/_heroDrawRotation` prioriza heróis menos sorteados e usa aleatoriedade criptográfica nos empates. As reservas das salas abertas e os filtros de caixas são respeitados. O Sorteio Rápido ocupa uma sala compartilhada apenas quando salvo. Os torneios possuem pools próprios, privados.
+As salas comuns e o Sorteio Rápido sorteiam com aleatoriedade criptográfica entre os heróis livres das caixas escolhidas. O histórico em `rooms/_heroDrawRotation` só ajusta as chances (peso de 1 a 8 em relação à média): todos podem sair, e quem saiu menos tem chance maior.
+
+Cada sala aberta reserva apenas o que ainda pode usar (`roomReservations` em `hero-draw.js`): banidos são liberados na hora e as sobras do draft na escolha final de cada jogador. Se faltarem heróis, o convidado aguarda e entra sozinho quando houver livres. O Sorteio Rápido só reserva heróis quando salvo. Os torneios possuem pools próprios, privados.
 
 ## Testes e configuração
 

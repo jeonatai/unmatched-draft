@@ -29,6 +29,7 @@
     <link rel="stylesheet" href="assets/css/match-manager.css?v=0998">
     <link rel="stylesheet" href="assets/css/tournaments.css?v=1000">
     <link rel="stylesheet" href="assets/css/site-enhancements.css?v=1001">
+    <link rel="stylesheet" href="assets/css/redesign.css?v=1004">
 </head>
 <body class="is-home-screen">
 
@@ -42,28 +43,29 @@
 
         <!-- TELA: Início -->
         <div id="screen-home" class="screen">
-            <header class="home-hero">
-                <div class="home-eyebrow"><span></span> MESA PRONTA. ESCOLHA SEU HERÓI.</div>
-                <h1>Unmatched <em>Draft</em></h1>
-                <p>Monte a partida, escolha seus heróis e descubra quem vence.</p>
-            </header>
-            <section class="home-play-panel" aria-label="Começar uma partida">
-                <div class="home-section-label">COMECE A JOGAR</div>
-            <div class="btn-row">
-                <button id="btn-go-create">⚔️ <span><strong>Criar sala</strong><small>Convide alguém para jogar</small></span></button>
-                <button id="btn-go-join">↗️ <span><strong>Entrar em sala</strong><small>Tenho um código de partida</small></span></button>
+            <div class="home-top">
+                <div class="home-main">
+                    <header class="home-hero">
+                        <h1>Unmatched Draft</h1>
+                        <p>Sorteie os heróis, faça o draft e registre quem venceu.</p>
+                    </header>
+                    <section class="home-play-panel" aria-label="Começar uma partida">
+                        <button id="btn-go-create" class="home-action home-action-main"><strong>Criar sala</strong><small>1 contra 1, melhor de 3 ou equipes</small></button>
+                        <button id="btn-go-join" class="home-action"><strong>Entrar em sala</strong><small>Com o código da partida</small></button>
+                        <button id="btn-go-quick" class="home-action"><strong>Sorteio rápido</strong><small>Sem criar sala, até 10 jogadores</small></button>
+                    </section>
+                </div>
+                <button id="home-deal" class="home-deal" type="button" aria-label="Embaralhar as cartas em destaque" title="Embaralhar"></button>
             </div>
-                <button id="btn-go-quick" class="home-quick-btn">🎲 <span><strong>Sorteio rápido</strong><small>Escolha heróis sem criar sala</small></span><b>→</b></button>
-            </section>
             <nav class="home-tools-nav" aria-label="Mais opções">
                 <button id="btn-go-rank" class="btn-secondary js-go-rank">🏅 Ranking</button>
                 <button id="btn-go-player-rank" class="btn-secondary">👥 Jogadores</button>
-                <button id="btn-go-tools" class="btn-secondary">🛠️ Ferramentas</button>
                 <button id="btn-go-tournament" type="button" class="btn-secondary" aria-haspopup="dialog" aria-controls="tournament-dialog">🏆 Torneio</button>
+                <button id="btn-go-tools" class="btn-secondary">🛠️ Ferramentas</button>
             </nav>
 
             <div id="home-feed-section" class="home-feed-section">
-                <div class="feed-heading"><div><div class="home-section-label">DA COMUNIDADE</div><h3>Últimas partidas</h3></div><button id="btn-live-rooms" class="live-rooms-toggle" type="button" aria-haspopup="dialog" aria-controls="live-rooms-dialog"><span class="live-dot" aria-hidden="true"></span> AO VIVO <span id="live-rooms-badge" class="live-count-badge" aria-hidden="true">…</span></button></div>
+                <div class="feed-heading"><h2>Últimas partidas</h2><button id="btn-live-rooms" class="live-rooms-toggle" type="button" aria-haspopup="dialog" aria-controls="live-rooms-dialog"><span class="live-dot" aria-hidden="true"></span> Ao vivo <span id="live-rooms-badge" class="live-count-badge" aria-hidden="true">…</span></button></div>
                 <div id="home-feed-list" class="feed-list"></div>
                 <div id="home-feed-pagination" class="feed-pagination"></div>
             </div>
@@ -71,7 +73,7 @@
 
         <!-- TELA: Ferramentas -->
         <div id="screen-tools" class="screen" style="display: none;">
-            <h1 id="tools-title" style="touch-action: manipulation;">🛠️ Ferramentas</h1>
+            <h1 id="tools-title" style="touch-action: manipulation;">Ferramentas</h1>
             <button id="btn-go-matchup" class="btn-secondary">⚔️ Confrontos</button>
             <div id="tools-admin" style="display: none;">
                 <button id="btn-go-import" class="btn-secondary" style="margin-top: 12px;">📥 Importar partidas</button>
@@ -85,7 +87,7 @@
 
         <!-- TELA: Adicionar Partida manualmente -->
         <div id="screen-add-match" class="screen" style="display: none;">
-            <h1>➕ Adicionar Partida</h1>
+            <h1>Adicionar Partida</h1>
             <p>Registre uma partida jogada fora do site no feed e nas estatísticas.</p>
             <div id="add-match-manager" class="match-manager"></div>
             <div class="match-manager-actions">
@@ -96,7 +98,7 @@
 
         <!-- TELA: Sorteio Rápido - configuração -->
         <div id="screen-quick-setup" class="screen" style="display: none;">
-            <h1>🎲 Sorteio Rápido</h1>
+            <h1>Sorteio Rápido</h1>
             <p>Configure os jogadores. Cada um recebe 1 herói sorteado, sem sala nem link.</p>
 
             <div class="config-section">
@@ -214,7 +216,7 @@
 
         <!-- TELA: Heróis — estatísticas de confronto -->
         <div id="screen-hero-stats" class="screen" style="display: none;">
-            <h1>🦸 Herói</h1>
+            <h1>Herói</h1>
 
             <div id="hero-stats-summary" style="display: none;"></div>
             <button id="btn-hero-matches" class="btn-secondary" style="display: none;">📋 Partidas</button>
@@ -226,7 +228,7 @@
 
         <!-- TELA: Confrontos (herói contra herói) -->
         <div id="screen-matchup" class="screen" style="display: none;">
-            <h1>⚔️ Confrontos</h1>
+            <h1>Confrontos</h1>
             <p>Escolha dois heróis para ver a porcentagem de vitória de cada um.</p>
             <div class="mu-slots">
                 <div id="mu-slot-1" class="mu-slot" role="button" tabindex="0"></div>
@@ -243,7 +245,7 @@
 
         <!-- TELA: Importar partidas (BG Stats) -->
         <div id="screen-import" class="screen" style="display: none;">
-            <h1>📥 Importar partidas</h1>
+            <h1>Importar partidas</h1>
             <p>Escolha o arquivo de texto com as partidas 1x1 do BG Stats. Cada partida vai para o feed com a data original e 30 minutos de duração. Os heróis são identificados por semelhança de nome.</p>
             <input type="file" id="import-file" class="import-file" accept=".txt,text/plain">
             <label class="import-opt"><input type="checkbox" id="import-skip-dups" checked> Ignorar partidas que já parecem estar no feed</label>
@@ -254,7 +256,7 @@
 
         <!-- TELA: Verificar estatísticas -->
         <div id="screen-stats-audit" class="screen" style="display: none;">
-            <h1>🔍 Verificar estatísticas</h1>
+            <h1>Verificar estatísticas</h1>
             <p>Lê todo o histórico do feed e compara, herói por herói e confronto por confronto, com o contador. Cada combate de uma Melhor de 3 conta como 1 jogo para os dois heróis. Empates não contam.</p>
             <button id="btn-audit-run">Verificar agora</button>
             <div id="audit-result" class="audit-result"></div>
@@ -267,7 +269,7 @@
 
         <!-- TELA: Partidas de um herói -->
         <div id="screen-hero-matches" class="screen" style="display: none;">
-            <h1>📋 Partidas</h1>
+            <h1>Partidas</h1>
             <p id="hero-matches-title" class="hero-matches-title"></p>
             <div id="hero-matches-list" class="hero-matches-list"></div>
             <button id="btn-hero-matches-back" class="btn-secondary">← Voltar</button>
@@ -275,7 +277,7 @@
 
         <!-- TELA: Ranking de heróis -->
         <div id="screen-hero-rank" class="screen" style="display: none;">
-            <h1>🏅 Ranking</h1>
+            <h1>Ranking</h1>
             <p>Do herói mais forte ao mais fraco, pelas partidas registradas no site. Toque num herói para ver os confrontos dele.</p>
             <input type="text" id="rank-filter" class="text-input rank-filter" placeholder="Buscar herói..." autocomplete="off">
             <p class="rank-note">Ordem pela porcentagem de vitorias. Empates nao contam como vitoria nem derrota; em caso de empate, quem tem mais vitorias fica na frente.</p>
@@ -286,7 +288,7 @@
 
         <!-- TELA: Ranking de jogadores -->
         <div id="screen-player-rank" class="screen" style="display: none;">
-            <h1>👥 Jogadores</h1>
+            <h1>Jogadores</h1>
             <p>Ranking pelas partidas registradas no feed, agrupadas pelo nome usado no site.</p>
             <input type="text" id="player-rank-filter" class="text-input rank-filter" placeholder="Buscar jogador..." autocomplete="off">
             <button id="btn-go-player-h2h" type="button" class="btn-secondary">⚔️ Confronto direto</button>
@@ -311,7 +313,7 @@
 
         <!-- TELA: Confronto direto entre jogadores -->
         <div id="screen-player-h2h" class="screen" style="display: none;">
-            <h1>⚔️ Confronto direto</h1>
+            <h1>Confronto direto</h1>
             <p>Escolha dois jogadores para ver a chance de vitória de cada um contra o outro.</p>
             <div class="h2h-pickers">
                 <select id="h2h-player-a" class="text-input h2h-select" aria-label="Jogador 1"></select>
@@ -340,17 +342,20 @@
         </div>
 
         <div id="screen-box-select" class="screen" style="display: none;">
-            <h1>📦 Caixas</h1>
+            <h1>Caixas</h1>
             <p>Toque nas caixas que vão ser usadas. Os personagens delas entram no sorteio.</p>
             <button id="btn-box-all" class="btn-secondary">✅ Usar todas as caixas</button>
             <div id="box-grid" class="box-grid"></div>
-            <p id="box-summary" class="box-summary"></p>
             <details id="box-heroes-details" class="audit-row" style="display: none;">
                 <summary>Ver personagens do sorteio</summary>
                 <div id="box-heroes-list" class="audit-detail" style="display: block;"></div>
             </details>
-            <button id="btn-box-continue" disabled>Continuar</button>
-            <button id="btn-box-back" class="btn-secondary">Voltar</button>
+            <div class="sticky-actions">
+                <p id="box-summary" class="box-summary"></p>
+                <p id="box-availability" class="box-availability" role="status" hidden></p>
+                <button id="btn-box-continue" disabled>Continuar</button>
+                <button id="btn-box-back" class="btn-secondary">Voltar</button>
+            </div>
         </div>
 
         <!-- TELA: Configurar sala -->
@@ -405,7 +410,7 @@
 
         <!-- TELA: Esperando jogadores -->
         <div id="screen-waiting-room" class="screen" style="display: none;">
-            <h1 id="waiting-title">⚔️ Sala Criada! ⚔️</h1>
+            <h1 id="waiting-title">Sala Criada! ⚔️</h1>
             <p id="waiting-subtitle">Envie o link ou código para os jogadores entrarem.</p>
             <div class="room-link-box">
                 <input type="text" id="room-link-input" readonly>
@@ -433,14 +438,14 @@
 
         <!-- TELA: Erro ao entrar -->
         <div id="screen-join-error" class="screen" style="display: none;">
-            <h1>⚠️ Ops!</h1>
+            <h1>Ops!</h1>
             <p id="join-error-message">Não foi possível entrar nessa sala.</p>
             <button onclick="goHome()">Voltar ao início</button>
         </div>
 
         <!-- TELA: Reconectar (sala já cheia, dispositivo não reconhecido) -->
         <div id="screen-rejoin-choice" class="screen" style="display: none;">
-            <h1>🔄 Reconectar à Sala</h1>
+            <h1>Reconectar à Sala</h1>
             <p>Essa sala já tem os 2 jogadores. Se sua conexão caiu (ex: abriu o link em outro navegador ou app) e você é um deles, toque abaixo para retomar sua posição:</p>
             <button id="btn-rejoin-p1" style="background-color: #3498db;">Sou <span id="rejoin-p1-name">Jogador 1</span></button>
             <button id="btn-rejoin-p2" style="background-color: #e74c3c; margin-top: 12px;">Sou <span id="rejoin-p2-name">Jogador 2</span></button>
@@ -452,6 +457,8 @@
             <div class="scoreboard scoreboard-small">
                 <div class="score-box">Você é <span id="my-role-label">-</span></div>
             </div>
+            <ol id="draft-steps" class="draft-steps" aria-label="Etapas do draft"></ol>
+            <p id="draft-released" class="draft-released" role="status" hidden></p>
             <div id="reroll-area" class="reroll-area" style="display: none;">
                 <button id="btn-request-reroll" class="btn-secondary btn-reroll-request">🎲 Re-sortear personagens</button>
                 <p id="reroll-status" class="waiting-text" style="display: none;"></p>
@@ -463,8 +470,10 @@
                 <button id="btn-confirm-choice" disabled>Confirmar Escolha</button>
             </div>
             <div id="draft-waiting" style="display: none;">
-                <h2>⏳ Aguardando...</h2>
+                <h2>Ainda não é sua vez</h2>
                 <p id="draft-waiting-text">É a vez do outro jogador.</p>
+                <h3 id="draft-waiting-title" hidden>Seus personagens</h3>
+                <div id="draft-waiting-cards" class="cards-grid cards-readonly"></div>
             </div>
         </div>
 
@@ -707,13 +716,13 @@
     <script src="assets/js/match-editor-data.js?v=0998"></script>
 <script src="assets/js/player-stats.js?v=1003"></script>
     <script src="assets/js/player-identity.js?v=0998"></script>
-    <script src="assets/js/hero-draw.js?v=1003"></script>
+    <script src="assets/js/hero-draw.js?v=1004"></script>
     <script src="assets/js/saved-rooms.js?v=0998"></script>
     <script src="assets/js/tournament-summary-data.js?v=0999"></script>
     <script src="assets/js/hero-catalog.js?v=0998"></script>
     <script src="assets/js/catalog-releases.js?v=1003"></script>
     <script src="assets/js/series-results.js?v=0998"></script>
-    <script src="assets/js/app.js?v=1003"></script>
+    <script src="assets/js/app.js?v=1004"></script>
 <script src="assets/js/match-manager.js?v=1003"></script>
     <script src="assets/js/live-rooms.js?v=0998"></script>
     <script src="assets/js/tournament-core.js?v=0999"></script>
@@ -721,7 +730,7 @@
     <script src="assets/js/tournament-match-utils.js?v=0998"></script>
     <script src="assets/js/tournament-simulator.js?v=0998"></script>
     <script src="assets/js/tournaments.js?v=1003"></script>
-    <script src="assets/js/changelog.js?v=1003"></script>
+    <script src="assets/js/changelog.js?v=1004"></script>
 
 
 </body>

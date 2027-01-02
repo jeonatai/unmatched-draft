@@ -5,19 +5,40 @@
     else root.HeroDraw = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
     const canonical = name => (typeof module === "object" && module.exports ? require("./catalog-releases.js") : root.CatalogReleases)?.canonicalHeroName(name) ?? name;
+    const nameOf = hero => canonical(typeof hero === "string" ? hero : hero?.nome) || null;
+    const listOf = items => (Array.isArray(items) ? items : Object.values(items || {})).map(nameOf).filter(Boolean);
+    // Só os heróis que a sala ainda pode usar ficam presos a ela. Banidos voltam
+    // ao sorteio das outras salas na hora; os que sobraram do draft voltam assim
+    // que o jogador fecha a escolha final.
+    function roomReservations(room) {
+        const names = new Set();
+        if (!room || typeof room.phase !== "string" || room.phase === "post-game") return names;
+        const add = hero => { const name = nameOf(hero); if (name) names.add(name); };
+        const list = items => listOf(items).forEach(add);
+        const banned = new Set([...listOf([room.p1Banned, room.p2Banned]), ...listOf(room.teamBans)]);
+        for (const p of ["p1", "p2"]) {
+            const final = listOf(room[p + "Final"]);
+            if (final.length) list(final);
+            else if (room[p + "Pick"]) add(room[p + "Pick"]);
+            else listOf(room[p + "Cards"]).filter(name => !banned.has(name)).forEach(add);
+            list(room[p + "Used"]);
+            add(room[p + "CombatChoice"]);
+        }
+        if (room.phase !== "team-combat") listOf(room.teamPool).filter(name => !banned.has(name)).forEach(add);
+        list(room.teamPicks);
+        list(room.roll?.picks);
+        list(room.roll?.reserved);
+        for (const player of room.quickState?.players || []) add(player?.hero);
+        // Depois da distribuição, as escolhas do café com leite já estão em pXCards/pXPick.
+        if (room.phase === "roll" || room.phase.startsWith("cafe-pick"))
+            for (const picks of Object.values(room.cafePicks || {})) Array.isArray(picks) ? list(picks) : add(picks);
+        return names;
+    }
     function activeHeroes(rooms, except) {
         const names = new Set();
-        const add = hero => { const name = typeof hero === "string" ? hero : hero?.nome; if (name) names.add(canonical(name)); };
-        const list = items => { if (Array.isArray(items)) items.forEach(add); };
         for (const [id, room] of Object.entries(rooms || {})) {
-            if (!room || id.toUpperCase() === String(except || "").toUpperCase() || typeof room.phase !== "string" || room.phase === "post-game") continue;
-            for (const k of ["p1Cards", "p2Cards", "p1Used", "p2Used", "teamPool"]) list(room[k]);
-            for (const k of ["p1Pick", "p2Pick", "p1Final", "p2Final", "p1CombatChoice", "p2CombatChoice"]) add(room[k]);
-            for (const h of Object.values(room.roll?.picks || {})) add(h);
-            for (const h of Object.values(room.roll?.reserved || {})) add(h);
-            for (const h of Object.values(room.teamPicks || {})) add(h);
-            for (const player of room.quickState?.players || []) add(player?.hero);
-            for (const v of Object.values(room.cafePicks || {})) Array.isArray(v) ? list(v) : add(v);
+            if (id.toUpperCase() === String(except || "").toUpperCase()) continue;
+            roomReservations(room).forEach(name => names.add(name));
         }
         return [...names];
     }
@@ -28,6 +49,25 @@
     function pick(names, randomInt) {
         if (!names.length) return null;
         return names[randomInt(names.length)];
+    }
+    function shuffle(items, randomInt) {
+        const a = items.slice();
+        for (let i = a.length - 1; i > 0; i--) { const j = randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+        return a;
+    }
+    // Peso de cada herói conforme quantas vezes saiu em relação à média dos
+    // elegíveis: na média vale 4; quem saiu menos vale até 8; quem saiu mais, até 1.
+    // Todos sempre têm chance, então o resultado não é previsível, e heróis
+    // recém-lançados (contador zerado) deixam de sair em todos os sorteios.
+    function rotationWeights(numbers, rotation) {
+        const counts = numbers.map(n => Number(rotation["h" + n]) || 0);
+        const mean = counts.reduce((a, b) => a + b, 0) / (counts.length || 1);
+        return counts.map(c => Math.max(1, Math.min(8, Math.round(4 - 2 * (c - mean)))));
+    }
+    function pickWeighted(weights, randomInt) {
+        let r = randomInt(weights.reduce((a, b) => a + b, 0));
+        for (let i = 0; i < weights.length; i++) { r -= weights[i]; if (r < 0) return i; }
+        return weights.length - 1;
     }
     // Sorteia números entre os elegíveis, sem reposição; o catálogo resolve o nome.
     function drawNumbered(catalog, count, blocked, allowed, randomInt, rotation = null) {
@@ -44,23 +84,18 @@
         });
         if (count == null) count = numbers.length;
         if (!Number.isInteger(count) || count < 0 || numbers.length < count)
-            throw Error("Não há personagens livres suficientes. Aguarde outra sala terminar ou escolha mais caixas.");
+            throw Object.assign(Error("Não há personagens livres suficientes: são necessários " + count + " e há " + numbers.length +
+                (numbers.length === 1 ? " disponível" : " disponíveis") + " nas caixas escolhidas. Aguarde outra sala banir ou terminar, ou escolha mais caixas."), { code: "HEROES_UNAVAILABLE" });
         const result = [];
         for (let i = 0; i < count; i++) {
-            // O histórico de distribuição só prioriza os menos sorteados.
-            // Entre todos no mesmo nível, a escolha criptográfica é uniforme.
-            let index;
-            if (rotation) {
-                const least = Math.min(...numbers.map(n => Number(rotation["h" + n]) || 0));
-                const indices = numbers.map((n, j) => (Number(rotation["h" + n]) || 0) === least ? j : -1).filter(j => j >= 0);
-                index = indices[randomInt(indices.length)];
-            } else index = randomInt(numbers.length);
+            const index = rotation ? pickWeighted(rotationWeights(numbers, rotation), randomInt) : randomInt(numbers.length);
             const number = numbers[index];
             result.push(byNumber.get(number));
             if (rotation) rotation["h" + number] = (Number(rotation["h" + number]) || 0) + 1;
             numbers[index] = numbers[numbers.length - 1]; numbers.pop();
         }
-        return result;
+        // A ordem decide quem recebe cada herói: embaralha para não favorecer um lado.
+        return shuffle(result, randomInt);
     }
     // A transação no nó compartilhado serializa as reservas entre salas distintas.
     // Mantém a leitura ativa para que Firebase não aborte com cache local vazio.
@@ -115,6 +150,6 @@
         if (new Set(names).size !== names.length || names.some(n => !n || blocked.includes(n)))
             throw Error("Um ou mais personagens já estão em uso em outra sala. Escolha ou sorteie outros personagens.");
     }
-    return { activeHeroes, available, pick, drawNumbered, transactRooms, changeRoom, drawLocal, assertFreeHeroes };
+    return { roomReservations, activeHeroes, available, shuffle, rotationWeights, pick, drawNumbered, transactRooms, changeRoom, drawLocal, assertFreeHeroes };
 });
 
