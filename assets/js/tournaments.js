@@ -314,7 +314,7 @@
                 const label = el("label", "t-hero-label"), check = input("checkbox"); check.className = "";
                 check.checked = selected.has(h.nome);
                 check.addEventListener("change", () => { if (check.checked) selected.add(h.nome); else selected.delete(h.nome); update(); });
-                const img = el("img"); img.src = h.img; img.alt = ""; img.loading = "lazy";
+                const img = el("img"); if (window.setThumb) window.setThumb(img, h.img, 160); else img.src = h.img; img.alt = ""; img.loading = "lazy";
                 label.append(check, img, el("span", "", h.nome)); grid.append(label);
             }); update();
         }
@@ -459,7 +459,7 @@
     function heroGrid(list) {
         const grid = el("div", "t-hero-grid");
         (list || []).forEach(h => { const item = el("div", "t-hero-label"), hero = PERSONAGENS.find(x => x.nome === (window.CatalogReleases?.canonicalHeroName(h) || h));
-            if (hero) { const img = el("img"); img.src = hero.img; img.alt = ""; img.loading = "lazy"; item.append(img); }
+            if (hero) { const img = el("img"); if (window.setThumb) window.setThumb(img, hero.img, 160); else img.src = hero.img; img.alt = ""; img.loading = "lazy"; item.append(img); }
             item.append(el("span", "", hero?.nome || h)); grid.append(item); }); return grid;
     }
     function playerLoginForm(pid, p, registered) {

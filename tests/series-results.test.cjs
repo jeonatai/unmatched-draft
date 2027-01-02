@@ -55,3 +55,15 @@ test("vencedor explícito resolve nomes iguais e correção com mesmo vencedor r
     const next=S.correct(r,S.fingerprint(r),0,2,"unused",1000,lookup,"post");
     A.deepEqual([next.p1Score,next.p2Score],[0,1]);
 });
+
+test("do 2º combate em diante, só quem venceu o anterior escolhe quem começa", () => {
+    const room = { mode: "bestof3", phase: "combat", playerNames: ["Ana", "Bia"], combatLogs: [] };
+    A.equal(S.starterChooser(room), 0);
+    room.combatLogs = [{ round: 1, winner: 2, p1Hero: "A", p2Hero: "B" }];
+    A.equal(S.starterChooser(room), 2);
+    A.equal(S.chooseStarter(room, 1, 1, 1), undefined);
+    A.equal(S.chooseStarter(room, 2, 2, 1), undefined);
+    const next = S.chooseStarter(room, 1, 2, 1);
+    A.equal(next.startingPlayer, 1);
+    A.equal(S.chooseStarter(next, 1, 2, 2), undefined);
+});

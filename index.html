@@ -8,6 +8,8 @@
     <link rel="preconnect" href="https://unmatched-draft-default-rtdb.firebaseio.com" crossorigin>
     <link rel="preconnect" href="https://yptpnirqgfmxphjvsdjz.supabase.co" crossorigin>
     <link rel="preconnect" href="https://storage.googleapis.com" crossorigin>
+    <link rel="preconnect" href="https://wsrv.nl">
+    <link rel="preload" href="assets/fonts/barlow-condensed-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
     <title>Unmatched Draft — Sorteio e Draft Online para Unmatched</title>
     <meta name="description" content="Unmatched Draft: ferramenta online gratuita para sortear heróis, fazer draft e organizar partidas do jogo de tabuleiro Unmatched, sozinho ou com amigos, em salas, 1v1, melhor de 3 ou modo equipe.">
     <meta name="keywords" content="unmatched draft, unmatched, sorteio de heróis, draft unmatched, jogo de tabuleiro unmatched, unmatched online, sorteio de personagens">
@@ -29,7 +31,7 @@
     <link rel="stylesheet" href="assets/css/match-manager.css?v=0998">
     <link rel="stylesheet" href="assets/css/tournaments.css?v=1000">
     <link rel="stylesheet" href="assets/css/site-enhancements.css?v=1001">
-    <link rel="stylesheet" href="assets/css/redesign.css?v=1004">
+    <link rel="stylesheet" href="assets/css/redesign.css?v=1005">
 </head>
 <body class="is-home-screen">
 
@@ -55,7 +57,14 @@
                         <button id="btn-go-quick" class="home-action"><strong>Sorteio rápido</strong><small>Sem criar sala, até 10 jogadores</small></button>
                     </section>
                 </div>
-                <button id="home-deal" class="home-deal" type="button" aria-label="Embaralhar as cartas em destaque" title="Embaralhar"></button>
+                <div class="home-showcase">
+                    <div id="home-deal" class="home-deal" role="group" aria-label="Heróis do site. Use as setas para passar e Enter para abrir." tabindex="0"></div>
+                    <div class="home-deal-bar">
+                        <button id="home-deal-prev" class="btn-secondary" type="button" aria-label="Herói anterior">‹</button>
+                        <strong id="home-deal-name" aria-live="polite"></strong>
+                        <button id="home-deal-next" class="btn-secondary" type="button" aria-label="Próximo herói">›</button>
+                    </div>
+                </div>
             </div>
             <nav class="home-tools-nav" aria-label="Mais opções">
                 <button id="btn-go-rank" class="btn-secondary js-go-rank">🏅 Ranking</button>
@@ -167,6 +176,7 @@
             <h3>🔥 CONFRONTO! 🔥</h3>
             <button id="btn-quick-reroll" class="quick-reroll-btn" title="Sortear novos personagens para esse confronto">🎲</button>
 
+            <div class="arena">
             <div class="matchup-versus" id="quick-matchup-ffa">
                 <div class="fighter-card" id="quick-fighter-p1">-</div>
                 <div class="vs">VS</div>
@@ -201,6 +211,7 @@
                 <button id="btn-quick-winner-p1">Venceu Jogador 1</button>
                 <button id="btn-quick-winner-p2">Venceu Jogador 2</button>
             </div>
+            </div>
 
         </div>
 
@@ -216,12 +227,7 @@
 
         <!-- TELA: Heróis — estatísticas de confronto -->
         <div id="screen-hero-stats" class="screen" style="display: none;">
-            <h1>Herói</h1>
-
-            <div id="hero-stats-summary" style="display: none;"></div>
-            <button id="btn-hero-matches" class="btn-secondary" style="display: none;">📋 Partidas</button>
-            <div id="hero-stats-results"></div>
-            <p id="hero-stats-loading" class="waiting-text" style="display: none;">Carregando estatísticas...</p>
+            <div id="hero-page"></div>
 
             <button id="btn-hero-stats-back" class="btn-secondary" style="margin-top: 18px;">← Voltar ao Ranking</button>
         </div>
@@ -267,6 +273,14 @@
             <button id="btn-audit-back" class="btn-secondary">Voltar</button>
         </div>
 
+        <!-- TELA: Ganha e perde contra -->
+        <div id="screen-hero-matchups" class="screen" style="display: none;">
+            <h1 id="hero-matchups-title"></h1>
+            <p>Porcentagem de vitórias contra cada adversário, nas partidas registradas no site.</p>
+            <div id="hero-matchups-list"></div>
+            <button id="btn-hero-matchups-back" class="btn-secondary">← Voltar</button>
+        </div>
+
         <!-- TELA: Partidas de um herói -->
         <div id="screen-hero-matches" class="screen" style="display: none;">
             <h1>Partidas</h1>
@@ -278,11 +292,13 @@
         <!-- TELA: Ranking de heróis -->
         <div id="screen-hero-rank" class="screen" style="display: none;">
             <h1>Ranking</h1>
-            <p>Do herói mais forte ao mais fraco, pelas partidas registradas no site. Toque num herói para ver os confrontos dele.</p>
+            <p>Do herói mais forte ao mais fraco, pelas partidas registradas no site. Toque em um herói para ver o baralho e os confrontos dele.</p>
             <input type="text" id="rank-filter" class="text-input rank-filter" placeholder="Buscar herói..." autocomplete="off">
-            <p class="rank-note">Ordem pela porcentagem de vitorias. Empates nao contam como vitoria nem derrota; em caso de empate, quem tem mais vitorias fica na frente.</p>
+
             <p id="rank-loading" class="waiting-text" style="display: none;">Carregando ranking...</p>
-            <div id="rank-list" class="rank-list"></div>
+            <div id="rank-podium" class="rank-podium" hidden></div>
+            <div id="rank-list" class="hero-rank-list"></div>
+            <p class="rank-note">Ordem pela porcentagem de vitórias. Empates não contam; na mesma porcentagem, quem tem mais vitórias fica na frente.</p>
             <button id="btn-rank-back" class="btn-secondary">Voltar ao Início</button>
         </div>
 
@@ -295,7 +311,7 @@
             <section class="player-merge-admin" aria-label="Mesclar jogadores">
                 <button id="btn-player-merge-enable" class="btn-secondary">🔒 Mesclar nomes (admin)</button>
                 <div id="player-merge-panel" class="player-merge-panel" style="display:none;">
-                    <p>Para mesclar, selecione dois ou mais nomes e escolha o nome final. Para remover alguem do ranking sem apagar partidas, selecione o nome e use o botao de remocao.</p>
+                    <p>Para mesclar, selecione dois ou mais nomes e escolha o nome final. Para remover alguém do ranking sem apagar partidas, selecione o nome e use o botão de remoção.</p>
                     <label for="player-merge-canonical">Nome final</label>
                     <input id="player-merge-canonical" class="text-input" type="text" maxlength="40" placeholder="Ex.: Alison" autocomplete="off">
                     <p id="player-merge-selected-count" class="rank-note">0 nomes selecionados</p>
@@ -305,7 +321,7 @@
                     <button id="btn-player-merge-cancel" class="btn-secondary">Bloquear mesclagem</button>
                 </div>
             </section>
-            <p class="rank-note">Toque em um jogador para ver as partidas e o desempenho dos personagens. O indice ajustado aproxima jogadores com poucas partidas de 50%.</p>
+            <p class="rank-note">Toque em um jogador para ver as partidas e o desempenho dos personagens. O índice ajustado aproxima jogadores com poucas partidas de 50%.</p>
             <p id="player-rank-loading" class="waiting-text" style="display: none;">Carregando ranking...</p>
             <div id="player-rank-list" class="rank-list"></div>
             <button id="btn-player-rank-back" class="btn-secondary">Voltar ao Início</button>
@@ -519,6 +535,11 @@
                 <div id="series-results-list"></div>
             </section>
 
+            <section id="starter-choice" class="starter-choice" hidden aria-live="polite">
+                <p id="starter-choice-text"></p>
+                <div id="starter-choice-buttons"></div>
+            </section>
+
             <div id="combat-active">
                 <h3 id="combat-title">Seleção Secreta de Combate</h3>
                 <div id="combat-choices" class="cards-grid"></div>
@@ -530,7 +551,7 @@
                 <p id="combat-waiting-text">O outro jogador está escolhendo secretamente.</p>
             </div>
 
-            <div id="combat-matchup-area" style="display: none;">
+            <div id="combat-matchup-area" class="arena" style="display: none;">
                 <h3 id="combat-matchup-title">🔥 CONFRONTO DEFINIDO! 🔥</h3>
                 <div class="matchup-versus" id="matchup-1v1">
                     <div class="fighter-card" id="fighter-p1">-</div>
@@ -556,7 +577,7 @@
                     <div id="map-draw-result" class="map-draw-result" style="display: none;">
                         <img id="map-draw-image" src="" alt="">
                         <p id="map-draw-name" class="map-draw-name"></p>
-                        <button id="btn-reroll-map" class="btn-secondary btn-reroll-map" style="display: none;">🔁 Re-rolar mapa</button>
+                        <button id="btn-reroll-map" class="btn-secondary btn-reroll-map" style="display: none;">🔁 Outro mapa</button>
                     </div>
                 </div>
 
@@ -585,12 +606,17 @@
 
     </div>
 
+    <!-- Ficha do herói por cima da tela atual (salas, feed e perfis) -->
+    <dialog id="hero-sheet" class="hero-sheet" aria-label="Ficha do herói">
+        <button id="btn-hero-sheet-close" class="btn-secondary" type="button" aria-label="Fechar ficha">✕</button>
+        <div id="hero-sheet-body"></div>
+    </dialog>
+
     <dialog id="live-rooms-dialog" class="live-rooms-dialog" aria-labelledby="live-rooms-title">
         <div class="live-rooms-shell">
             <header class="live-rooms-header">
                 <div>
-                    <div class="live-rooms-eyebrow"><span class="live-dot" aria-hidden="true"></span> COMUNIDADE</div>
-                    <h2 id="live-rooms-title">Salas ao vivo</h2>
+                                        <h2 id="live-rooms-title">Salas ao vivo</h2>
                     <p>Acompanhe as salas abertas e os combates em andamento.</p>
                 </div>
                 <button id="btn-live-rooms-close" class="live-icon-button live-close" type="button" aria-label="Fechar salas ao vivo">✕</button>
@@ -712,6 +738,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
     <script src="assets/js/firebase-config.js?v=0998"></script>
+    <script src="assets/js/thumbs.js?v=1005"></script>
     <script src="assets/js/boxes.js?v=0998"></script>
     <script src="assets/js/match-editor-data.js?v=0998"></script>
 <script src="assets/js/player-stats.js?v=1003"></script>
@@ -721,16 +748,17 @@
     <script src="assets/js/tournament-summary-data.js?v=0999"></script>
     <script src="assets/js/hero-catalog.js?v=0998"></script>
     <script src="assets/js/catalog-releases.js?v=1003"></script>
-    <script src="assets/js/series-results.js?v=0998"></script>
-    <script src="assets/js/app.js?v=1004"></script>
-<script src="assets/js/match-manager.js?v=1003"></script>
-    <script src="assets/js/live-rooms.js?v=0998"></script>
+    <script src="assets/js/series-results.js?v=1005"></script>
+    <script src="assets/js/app.js?v=1005"></script>
+    <script src="assets/js/hero-page.js?v=1005"></script>
+<script src="assets/js/match-manager.js?v=1005"></script>
+    <script src="assets/js/live-rooms.js?v=1005"></script>
     <script src="assets/js/tournament-core.js?v=0999"></script>
     <script src="assets/js/tournament-firebase.js?v=1003"></script>
     <script src="assets/js/tournament-match-utils.js?v=0998"></script>
     <script src="assets/js/tournament-simulator.js?v=0998"></script>
-    <script src="assets/js/tournaments.js?v=1003"></script>
-    <script src="assets/js/changelog.js?v=1004"></script>
+    <script src="assets/js/tournaments.js?v=1005"></script>
+    <script src="assets/js/changelog.js?v=1005"></script>
 
 
 </body>

@@ -72,6 +72,9 @@
         const scores = tally(room, logs, lookup);
         if (scores.p1Score >= 2 || scores.p2Score >= 2) return finalized(room, logs, scores, lookup, postKey, now);
         const next = { ...room, ...scores, combatLogs: logs };
+        // Mudou quem venceu o último combate: a escolha de quem começa passa para o outro jogador.
+        const timer = room.combatTimer, started = timer && (!timer.paused || timer.accumulatedMs > 0);
+        if (index === logs.length - 1 && old !== winner && room.startingPlayer && !started) next.startingPlayer = null;
         // Não altera o duelo já revelado: a partida pode estar sendo jogada.
         // Antes da revelação, libera uma escolha que ficou inválida pela correção.
         if (!room.p1CombatChoice || !room.p2CombatChoice) {
@@ -82,6 +85,16 @@
             }
         }
         return next;
+    }
+    // Do 2º combate em diante, quem venceu o anterior decide quem começa.
+    function starterChooser(room) {
+        if (room?.mode !== "bestof3" || room.phase !== "combat") return 0;
+        const logs = logsOf(room);
+        return logs.length ? winnerOf(logs.at(-1), room) : 0;
+    }
+    function chooseStarter(room, expectedRound, role, starter) {
+        if (!room || logsOf(room).length !== expectedRound || starterChooser(room) !== role || room.startingPlayer || ![1, 2].includes(starter)) return;
+        return { ...room, startingPlayer: starter };
     }
     function early(room, expected, lookup, key, now) {
         if (!room || room.mode !== "bestof3" || room.phase !== "combat" || fingerprint(room) !== expected) return;
@@ -114,5 +127,5 @@
         node.seriesResultsV1[id] = { revision: version, winner };
         return node;
     }
-    return { logsOf, winnerOf, fingerprint, tally, register, correct, early, applyHeroRevision };
+    return { logsOf, winnerOf, fingerprint, tally, register, correct, early, applyHeroRevision, starterChooser, chooseStarter };
 });

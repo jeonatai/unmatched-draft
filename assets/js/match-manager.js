@@ -75,7 +75,7 @@
             const hero = heroByName(selected);
             if (hero) {
                 const img = make("img", "mm-selected-image");
-                img.src = hero.img;
+                setThumb(img, hero.img, 160);
                 img.alt = "";
                 toggle.append(img);
             }
@@ -104,7 +104,7 @@
                 const item = button("", "mm-hero-item", () => choose(hero.nome));
                 item.setAttribute("aria-label", hero.nome);
                 const img = make("img", "mm-hero-art");
-                img.src = hero.img;
+                setThumb(img, hero.img, 160);
                 img.alt = "";
                 img.loading = "lazy";
                 img.addEventListener("error", () => { img.classList.add("mm-image-missing"); });

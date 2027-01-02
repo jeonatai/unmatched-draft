@@ -398,6 +398,7 @@ function showScreen(id) {
     const el = document.getElementById(id);
     if (el) el.style.display = 'block';
     document.body.classList.toggle('is-home-screen', id === 'screen-home');
+    if (id === 'screen-home' && feedDirty) refreshFeed();
     if (isChangingScreen) {
         // Mobile browsers keep the document scroll position between screens.
         // Reset after layout so the newly displayed screen always starts above.
@@ -453,6 +454,9 @@ window.addEventListener('popstate', (e) => {
         window.scrollTo(0, 0);
         renderHeroStatsResults(st.hero);
         updateHeroBackButton();
+    } else if (target === 'screen-hero-matchups' && st.hero) {
+        window.scrollTo(0, 0);
+        renderHeroMatchups(st.hero);
     } else if (target === 'screen-hero-matches' && st.hero) {
         window.scrollTo(0, 0);
         renderHeroMatches(st.hero);
@@ -499,7 +503,7 @@ function fillCardContent(div, char) {
     if (char.img) {
         let img = document.createElement('img');
         img.className = 'card-image';
-        img.src = char.img;
+        setThumb(img, char.img, 480);
         img.alt = char.nome;
         img.loading = 'lazy';
         img.decoding = 'async';
@@ -516,6 +520,11 @@ function fillCardContent(div, char) {
     textSpan.innerText = char.nome;
     if (!char.img) textSpan.style.margin = "auto";
     div.appendChild(textSpan);
+    const info = document.createElement('button');
+    info.type = 'button'; info.className = 'card-info'; info.textContent = 'i';
+    info.title = 'Ver habilidade e baralho'; info.setAttribute('aria-label', 'Ver habilidade e baralho de ' + char.nome);
+    info.onclick = event => { event.stopPropagation(); HeroPage.openSheet(char.nome); };
+    div.appendChild(info);
 }
 
 function getPlayerDisplayName(role) {
@@ -2205,8 +2214,8 @@ function renderMapDrawSection(ids, onlyLarge, onDraw, boxIds) {
     if (map) {
         btn.style.display = 'none';
         resultBox.style.display = 'flex';
-        if (map.img) { img.src = map.img; img.style.display = ''; }
-        else { img.removeAttribute('src'); img.style.display = 'none'; }
+        if (map.img) { if (img.dataset.map !== map.img) { img.dataset.map = map.img; setThumb(img, map.img, 900); } img.style.display = ''; }
+        else { delete img.dataset.map; img.removeAttribute('src'); img.style.display = 'none'; }
         img.alt = CatalogReleases.canonicalMapName(map.nome);
         nameEl.innerText = '🗺️ Mapa sorteado: ' + CatalogReleases.canonicalMapName(map.nome);
         if (rerollBtn) {
@@ -2260,10 +2269,38 @@ function firstRoomTimerStartUpdates() {
     const timer = gameState.combatTimer;
     const neverStarted = !timer || (timer.paused && (timer.accumulatedMs || 0) === 0);
     if (!neverStarted) return null;
-    return {
-        combatTimer: resumeTimer(timer || newTimer()),
-        startingPlayer: secureRandomInt(2) + 1
-    };
+    const updates = { combatTimer: resumeTimer(timer || newTimer()) };
+    // Só o 1º combate sorteia quem começa. Depois, quem venceu o anterior escolhe.
+    if (!SeriesResults.starterChooser(gameState) && !gameState.startingPlayer) updates.startingPlayer = secureRandomInt(2) + 1;
+    return updates;
+}
+
+function renderStarterChoice() {
+    const box = document.getElementById('starter-choice');
+    const chooser = gameState.phase === 'combat' ? SeriesResults.starterChooser(gameState) : 0;
+    box.hidden = !chooser;
+    if (!chooser) return;
+    const text = document.getElementById('starter-choice-text'), buttons = document.getElementById('starter-choice-buttons');
+    const starter = gameState.startingPlayer, mine = chooser === myRole;
+    buttons.replaceChildren();
+    box.classList.toggle('is-asking', mine && !starter);
+    if (starter) { text.textContent = getPlayerDisplayName(starter) + (starter === myRole ? ' (você)' : '') + ' começa este combate.'; return; }
+    if (!mine) { text.textContent = getPlayerDisplayName(chooser) + ' venceu o combate anterior e está escolhendo quem começa.'; return; }
+    text.textContent = 'Você venceu o combate anterior. Quem começa este?';
+    const round = SeriesResults.logsOf(gameState).length;
+    [myRole, 3 - myRole].forEach(role => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = role === myRole ? '' : 'btn-secondary';
+        button.textContent = role === myRole ? 'Eu começo' : getPlayerDisplayName(role) + ' começa';
+        button.onclick = async () => {
+            buttons.querySelectorAll('button').forEach(b => { b.disabled = true; });
+            try { await roomRef.transaction(current => SeriesResults.chooseStarter(current, round, myRole, role), undefined, false); }
+            catch (_) { alert('Não foi possível salvar quem começa. Tente de novo.'); }
+            if (gameState?.phase === 'combat') renderStarterChoice();
+        };
+        buttons.appendChild(button);
+    });
 }
 
 function renderRoomMapDraw(onlyLarge) {
@@ -2354,6 +2391,7 @@ function buildCombatInterfaceInner() {
     }
 
     renderSeriesResults();
+    renderStarterChoice();
     const combatActive = document.getElementById('combat-active');
     const combatWaiting = document.getElementById('combat-waiting');
     const matchupArea = document.getElementById('combat-matchup-area');
@@ -3206,13 +3244,41 @@ if (document.readyState === "loading") {
     initializeExistingPlayerNameAutocomplete();
 }
 
+const FEED_CACHE_KEY = 'unmatched_feed_cache_v1';
+let feedDirty = false;
+function paintCachedFeed() {
+    try {
+        const cached = JSON.parse(localStorage.getItem(FEED_CACHE_KEY) || 'null');
+        if (!cached || Object.keys(allPostsData).length) return;
+        renderFeed(cached);
+        // Enquanto o histórico completo não chega, a prévia não aceita cliques.
+        document.getElementById('home-feed-list').classList.add('is-preview');
+        document.getElementById('home-feed-pagination').innerHTML = '';
+    } catch (_) { /* sem prévia */ }
+}
+function saveFeedCache() {
+    try {
+        const first = Object.entries(allPostsData).filter(([, p]) => p && !p.hidden)
+            .sort((a, b) => (b[1].timestamp || 0) - (a[1].timestamp || 0)).slice(0, FEED_PAGE_SIZE);
+        localStorage.setItem(FEED_CACHE_KEY, JSON.stringify(Object.fromEntries(first)));
+    } catch (_) { /* sem armazenamento */ }
+}
+// Fora da tela inicial, o feed só é redesenhado quando a pessoa volta para ela.
+function refreshFeed() {
+    if (document.getElementById('screen-home')?.style.display === 'none') { feedDirty = true; return; }
+    feedDirty = false;
+    document.getElementById('home-feed-list')?.classList.remove('is-preview');
+    renderFeed(allPostsData);
+}
 function attachFeedListener() {
     if (!feedRef) {
+        paintCachedFeed();
         feedRef = db.ref('posts');
         feedRef.on('value', snapshot => {
             allPostsData = snapshot.val() || {};
             refreshPlayerNameSuggestions();
-            renderFeed(allPostsData);
+            refreshFeed();
+            saveFeedCache();
             if (document.getElementById('screen-player-rank')?.style.display === 'block') renderPlayerRanking();
             if (document.getElementById('screen-player-h2h')?.style.display === 'block') refreshPlayerH2H();
         });
@@ -3226,7 +3292,7 @@ function attachFeedListener() {
             playerRankingHiddenNames = new Set(
                 Object.values(saved).filter(name => typeof name === 'string').map(name => canonicalPlayerName(name))
             );
-            renderFeed(allPostsData);
+            if (Object.keys(allPostsData).length) refreshFeed();
             refreshPlayerNameSuggestions();
             if (document.getElementById('screen-player-rank')?.style.display === 'block') {
                 renderPlayerRanking();
@@ -3396,162 +3462,86 @@ function getPlayerProfileData(playerName) {
 
 function createPlayerProfilePanel(playerName) {
     const data = getPlayerProfileData(playerName);
-    const panel = document.createElement("section");
-    panel.className = "player-detail-panel";
-    panel.setAttribute("aria-label", "Partidas e personagens de " + playerName);
+    const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+    const panel = el("section", "player-detail-panel");
+    panel.setAttribute("aria-label", "Perfil de " + playerName);
+    const resultOf = ({ post, participant, participants }) => {
+        if (post.statResult === "unknown") return ["?", "Resultado não registrado", "unknown"];
+        if (participant.won) return ["V", "Vitória", "win"];
+        const draw = !participants.some(p => p?.won) && participants.some(p => /empate/i.test(p?.note || ""));
+        return draw ? ["E", "Empate", "draw"] : ["D", "Derrota", "loss"];
+    };
+    const best = data.bestCharacter || data.mostUsed;
 
-    const summary = document.createElement("div");
-    summary.className = "player-detail-summary";
-    const heading = document.createElement("h3");
-    heading.textContent = "Perfil de " + playerName;
-    const count = document.createElement("span");
-    count.textContent = data.matches.length + (data.matches.length === 1 ? " partida registrada" : " partidas registradas");
-    summary.append(heading, count);
-    panel.appendChild(summary);
+    // Topo: carta do melhor herói, resumo e sequência recente
+    const top = el("header", "pp-top");
+    if (best) top.append(heroPortraits([best.name], 320));
+    const intro = el("div", "pp-intro");
+    intro.append(el("h3", "", playerName));
+    if (best) intro.append(el("p", "", data.bestCharacter
+        ? "Melhor com " + best.name + ": " + plural(best.wins, "vitória", "vitórias") + " em " + plural(best.plays, "jogo", "jogos") + "."
+        : "Mais jogado: " + best.name + ", " + plural(best.plays, "jogo", "jogos") + "."));
+    const form = data.matches.slice(0, 10).map(resultOf).reverse();
+    if (form.length) {
+        const strip = el("div", "pp-form");
+        strip.setAttribute("role", "img");
+        strip.setAttribute("aria-label", "Últimos resultados, do mais antigo ao mais recente: " + form.map(f => f[1]).join(", "));
+        form.forEach(([letter, , cls]) => strip.append(el("span", cls, letter)));
+        intro.append(el("small", "", "Últimas " + form.length + " partidas"), strip);
+    }
     const trophies = TournamentSummaryData.awards(allPostsData, canonicalPlayerName).get(playerName);
     if (trophies?.some(Boolean)) {
-        panel.appendChild(trophyBadges(trophies));
-        const titles = document.createElement("div"); titles.className = "player-tournament-titles";
+        intro.append(trophyBadges(trophies));
+        const titles = el("div", "player-tournament-titles");
         TournamentSummaryData.awardTitles(allPostsData, playerName, canonicalPlayerName).forEach(t => {
-            const link = document.createElement("a");
+            const link = el("a", "", "🏆 " + t.place + "º em " + t.title);
             link.href = "tournament-summary.html?t=" + encodeURIComponent(t.code);
-            link.textContent = "🏆 " + t.place + "º · " + t.title;
-            titles.appendChild(link);
+            titles.append(link);
         });
-        panel.appendChild(titles);
+        intro.append(titles);
+    }
+    top.append(intro); panel.append(top);
+
+    if (data.characters.length) {
+        panel.append(el("h4", "", "Heróis mais usados"));
+        const heroes = el("div", "pp-heroes");
+        data.characters.slice(0, 6).forEach(c => {
+            const pct = Math.round(c.wins / c.plays * 100), row = el("div", "pp-hero"), text = el("div");
+            text.append(el("strong", "", c.name), el("small", "", plural(c.plays, "jogo", "jogos") + ", " + pct + "% de vitórias"));
+            const bar = el("span", "pp-bar"), fill = el("i"); fill.style.width = pct + "%"; bar.append(fill); text.append(bar);
+            row.append(heroPortraits([c.name], 120), text); heroes.append(row);
+        });
+        panel.append(heroes);
     }
 
-    const statsNote = document.createElement("p");
-    statsNote.className = "player-detail-stats-note";
-    statsNote.textContent = "Cada combate 1v1 conta um uso do herói, inclusive na Melhor de 3. Os destaques incluem Sorteio Rápido com 2 jogadores.";
-    panel.appendChild(statsNote);
-
-    const stats = document.createElement("div");
-    stats.className = "player-detail-stats";
-    const createStat = (label, character, extra) => {
-        const card = document.createElement("div");
-        card.className = "player-detail-stat";
-        const title = document.createElement("span");
-        title.textContent = label;
-        const art = document.createElement("div");
-        art.className = "player-detail-hero-art";
-        art.setAttribute("aria-hidden", "true");
-        if (character && label === "Mais vitórias com") {
-            const flames = document.createElement("span");
-            flames.className = "player-detail-hero-flames";
-            flames.setAttribute("aria-hidden", "true");
-            art.appendChild(flames);
-        }
-        const hero = character && PERSONAGENS.find(item =>
-            normalizePlayerProfileName(item.nome) === normalizePlayerProfileName(character.name)
-        );
-        if (hero?.img) {
-            const image = document.createElement("img");
-            image.src = hero.img;
-            image.alt = "";
-            image.loading = "lazy";
-            image.decoding = "async";
-            art.appendChild(image);
-        } else {
-            const fallback = document.createElement("span");
-            fallback.className = "player-detail-hero-fallback";
-            fallback.textContent = character ? character.name : "🎴";
-            art.appendChild(fallback);
-        }
-        const value = document.createElement("strong");
-        value.textContent = character ? character.name : (label === "Mais vitórias com" ? "Sem vitórias" : "Sem dados");
-        const detail = document.createElement("small");
-        detail.textContent = character
-            ? extra(character)
-            : (label === "Mais vitórias com" ? "Nenhuma vitória registrada." : "Nenhum uso registrado.");
-        card.append(title, art, value, detail);
-        return card;
-    };
-    stats.append(
-        createStat("Personagem mais usado", data.mostUsed, character =>
-            character.plays + (character.plays === 1 ? " uso" : " usos")
-        ),
-        createStat("Mais vitórias com", data.bestCharacter, character =>
-            character.wins + (character.wins === 1 ? " vitória" : " vitórias") + " · " + character.plays + " usos"
-        )
-    );
-    panel.appendChild(stats);
-
-    const matchesHeading = document.createElement("h4");
-    matchesHeading.className = "player-detail-match-heading";
-    matchesHeading.textContent = "Partidas no site";
-    panel.appendChild(matchesHeading);
-
-    const matchList = document.createElement("div");
-    matchList.className = "player-detail-matches";
-    const visibleMatches = data.matches.slice(0, playerDetailMatchLimit);
-    visibleMatches.forEach(({ post, participant, participants, playerIndex, combats }) => {
-        const card = document.createElement("article");
-        card.className = "player-detail-match";
-        const title = document.createElement("strong");
-        const hasWinner = participants.some(player => player?.won);
-        const isDraw = !hasWinner && participants.some(player => /empate/i.test(player?.note || ""));
-        const result = post.statResult === "unknown" ? "Resultado não registrado" :
-            (participant.won ? "Vitória" : (isDraw ? "Empate" : "Derrota"));
-        const opponents = participants
-            .filter((player, index) => index !== playerIndex && player?.name)
-            .map(player => player.name);
-        title.textContent = result + (opponents.length ? " · vs " + opponents.join(", ") : "");
-        const meta = document.createElement("div");
-        meta.className = "player-detail-match-meta";
-        const date = post.timestamp ? formatTimestamp(post.timestamp) : "Data não informada";
-        const durationMs = Number(post.durationMs) || combats.reduce((sum, combat) => sum + (Number(combat?.durationMs) || 0), 0);
-        const mapNames = [...new Set(combats.map(combat => String(combat?.mapName || "").trim()).filter(Boolean))];
-        const metaParts = [date];
-        if (post.statSeries) metaParts.push(post.statSeriesRound ? "Melhor de 3 · Combate " + post.statSeriesRound : "Melhor de 3 · placar registrado");
-        if (durationMs > 0) metaParts.push(formatDuration(durationMs));
-        if (mapNames.length) metaParts.push(mapNames.join(", "));
-        meta.textContent = metaParts.join(" · ");
-
-        const roundLines = combats.map((combat, index) => {
-            const hero = playerIndex === 0 ? combat?.p1Hero : (playerIndex === 1 ? combat?.p2Hero : null);
-            const opponentHero = playerIndex === 0 ? combat?.p2Hero : (playerIndex === 1 ? combat?.p1Hero : null);
-            if (!hero && !opponentHero) return "";
-            const round = combat?.round || index + 1;
-            const winner = playerIdentityCompare(combat?.winnerName);
-            let line = "Combate " + round + ": " + (hero || participant.hero || "?");
-            if (opponentHero) line += " vs " + opponentHero;
-            if (winner) line += winner === playerIdentityCompare(participant.name) ? " · venceu" : " · perdeu";
-            return line;
-        }).filter(Boolean);
-        if (!roundLines.length) {
-            const ownHero = participant.hero || "?";
-            const opponentHeroes = participants
-                .filter((player, index) => index !== playerIndex)
-                .map(player => player?.hero)
-                .filter(hero => hero && hero !== "?");
-            roundLines.push(ownHero + (opponentHeroes.length ? " vs " + opponentHeroes.join(", ") : ""));
-        }
-
-        const matchup = document.createElement("div");
-        matchup.className = "player-detail-match-heroes";
-        matchup.textContent = roundLines.join("  |  ");
-        card.append(title, meta, matchup);
-        matchList.appendChild(card);
+    panel.append(el("h4", "", "Partidas (" + data.matches.length + ")"));
+    const list = el("div", "pp-matches");
+    const visible = data.matches.slice(0, playerDetailMatchLimit);
+    visible.forEach(match => {
+        const { post, participant, participants, playerIndex, combats } = match;
+        const [letter, label, cls] = resultOf(match), row = el("article", "pp-match " + cls);
+        const badge = el("span", "pp-result", letter); badge.title = label; badge.setAttribute("aria-label", label);
+        const own = [], rival = [];
+        combats.forEach(c => { own.push(playerIndex === 0 ? c?.p1Hero : playerIndex === 1 ? c?.p2Hero : null); rival.push(playerIndex === 0 ? c?.p2Hero : playerIndex === 1 ? c?.p1Hero : null); });
+        if (!own.some(Boolean)) { own.push(participant.hero); participants.forEach((p, i) => { if (i !== playerIndex) rival.push(p?.hero); }); }
+        const names = items => [...new Set(items.filter(h => h && h !== "?"))].join(", ") || "Herói não registrado";
+        const opponents = participants.filter((p, i) => i !== playerIndex && p?.name).map(p => p.name).join(", ");
+        const text = el("div");
+        text.append(el("strong", "", opponents ? "contra " + opponents : label), el("span", "", names(own) + " × " + names(rival)));
+        const duration = Number(post.durationMs) || combats.reduce((n, c) => n + (Number(c?.durationMs) || 0), 0);
+        const maps = [...new Set(combats.map(c => String(c?.mapName || "").trim()).filter(Boolean).map(CatalogReleases.canonicalMapName))];
+        text.append(el("small", "", [post.timestamp ? formatTimestamp(post.timestamp) : "Sem data",
+            post.statSeries && (post.statSeriesRound ? "Melhor de 3, combate " + post.statSeriesRound : "Melhor de 3"),
+            duration > 0 && formatDuration(duration), maps.join(", ")].filter(Boolean).join("  |  ")));
+        row.append(badge, text, heroPortraits(own, 120)); list.append(row);
     });
-    if (!data.matches.length) {
-        const empty = document.createElement("p");
-        empty.className = "player-detail-empty";
-        empty.textContent = "Nenhuma partida registrada para este jogador.";
-        matchList.appendChild(empty);
-    }
-    panel.appendChild(matchList);
-
-    if (data.matches.length > visibleMatches.length) {
-        const more = document.createElement("button");
+    if (!data.matches.length) list.append(el("p", "player-detail-empty", "Nenhuma partida registrada para este jogador."));
+    panel.append(list);
+    if (data.matches.length > visible.length) {
+        const more = el("button", "btn-secondary player-detail-more", "Mostrar mais partidas");
         more.type = "button";
-        more.className = "player-detail-more";
-        more.textContent = "Mostrar mais partidas";
-        more.addEventListener("click", () => {
-            playerDetailMatchLimit += 10;
-            renderPlayerRanking();
-        });
-        panel.appendChild(more);
+        more.addEventListener("click", () => { playerDetailMatchLimit += 10; renderPlayerRanking(); });
+        panel.append(more);
     }
     return panel;
 }
@@ -4247,123 +4237,76 @@ function computeHeroMatchups(heroName) {
 
 async function renderHeroStatsResults(heroName) {
     const hero = PERSONAGENS.find(p => p.nome.toLowerCase() === CatalogReleases.canonicalHeroName(heroName.trim()).toLowerCase());
-    const summaryEl = document.getElementById('hero-stats-summary');
-    const resultsEl = document.getElementById('hero-stats-results');
-    const loadingEl = document.getElementById('hero-stats-loading');
-
-    const matchesBtn = document.getElementById('btn-hero-matches');
-    if (!hero) {
-        summaryEl.style.display = 'none';
-        matchesBtn.style.display = 'none';
-        resultsEl.innerHTML = '';
-        return;
-    }
-
+    const page = document.getElementById('hero-page');
+    if (!hero) { page.replaceChildren(); return; }
     currentHeroName = hero.nome;
-    matchesBtn.style.display = 'block';
-    resultsEl.innerHTML = '';
-    summaryEl.style.display = 'none';
-    loadingEl.style.display = 'block';
 
-    await ensureHeroStatsCache(false);
-    loadingEl.style.display = 'none';
-
-    const heroKeyX = heroKey(hero.nome);
-    const heroNode = (heroStatsCache && heroStatsCache[heroKeyX]) || {};
-    const overallWins = heroNode.wins || 0;
-    const overallLosses = heroNode.losses || 0;
-    const overallTotal = overallWins + overallLosses;
-    const overallPct = overallTotal === 0 ? null : Math.round((overallWins / overallTotal) * 100);
-
-    summaryEl.style.display = 'flex';
-    summaryEl.className = 'hero-stats-summary-card';
-    summaryEl.innerHTML = '';
-    if (hero.img) {
-        const img = document.createElement('img');
-        img.src = hero.img;
-        img.alt = hero.nome;
-        summaryEl.appendChild(img);
-    }
-    const textWrap = document.createElement('div');
-    const nameEl = document.createElement('div');
-    nameEl.className = 'hero-stats-summary-name';
-    nameEl.innerText = heroNumberLabel(hero.nome);
-    textWrap.appendChild(nameEl);
-    const recordEl = document.createElement('div');
-    recordEl.className = 'hero-stats-summary-record';
-    recordEl.innerText = overallTotal === 0
-        ? 'Ainda sem partidas registradas'
-        : overallWins + ' vitórias, ' + overallLosses + ' derrotas no total (' + overallPct + '% de vitória geral)';
-    textWrap.appendChild(recordEl);
-    const rankRow = heroRankRows && heroRankRows.find(r => r.hero.nome === hero.nome);
-    if (rankRow && rankRow.games > 0) {
-        const rk = document.createElement('div');
-        rk.className = 'hero-stats-summary-record';
-        rk.innerText = '🏅 #' + rankRow.rank + ' no ranking';
-        textWrap.appendChild(rk);
-    }
-    summaryEl.appendChild(textWrap);
-
-    const matchups = computeHeroMatchups(hero.nome);
-
-    const order = ['favoured', 'slightly-favoured', 'balanced', 'slightly-losing', 'losing', 'nightmare', 'unknown'];
-    const grouped = {};
-    order.forEach(k => grouped[k] = []);
-    matchups.forEach(m => grouped[m.bucket.key].push(m));
-
-    // Dentro de cada categoria, mostra primeiro quem tem mais jogos (mais confiável)
-    order.forEach(k => grouped[k].sort((a, b) => b.total - a.total));
-
-    resultsEl.innerHTML = '';
-    order.forEach(key => {
-        const items = grouped[key];
-        if (items.length === 0) return;
-
-        const section = document.createElement('div');
-        section.className = 'hero-stat-section ' + key;
-
-        const label = document.createElement('span');
-        label.className = 'hero-stat-section-label';
-        label.innerText = items[0].bucket.label;
-        section.appendChild(label);
-
-        const grid = document.createElement('div');
-        grid.className = 'hero-stat-grid';
-
-        items.forEach(m => {
-            const card = document.createElement('div');
-            card.className = 'hero-stat-card';
-            card.onclick = () => openHeroDetail(m.hero.nome);
-
-            if (m.hero.img) {
-                const img = document.createElement('img');
-                img.src = m.hero.img;
-                img.alt = m.hero.nome;
-                card.appendChild(img);
-            }
-
-            const nameTag = document.createElement('div');
-            nameTag.className = 'hero-stat-card-name';
-            nameTag.innerText = m.hero.nome;
-            card.appendChild(nameTag);
-
-            const recordTag = document.createElement('div');
-            recordTag.className = 'hero-stat-card-record';
-            recordTag.innerText = m.total + ' jogo' + (m.total === 1 ? '' : 's');
-            card.appendChild(recordTag);
-
-            const pctTag = document.createElement('div');
-            pctTag.className = 'hero-stat-card-pct';
-            pctTag.innerText = m.pct + '%';
-            card.appendChild(pctTag);
-
-            grid.appendChild(card);
-        });
-
-        section.appendChild(grid);
-        resultsEl.appendChild(section);
+    const record = document.createElement('p');
+    record.className = 'hero-record';
+    record.textContent = 'Carregando desempenho…';
+    const actions = document.createElement('div');
+    actions.className = 'hero-actions';
+    [['📋 Partidas', openHeroMatches], ['⚔️ Ganha e perde contra', openHeroMatchups]].forEach(([label, open]) => {
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = 'btn-secondary'; button.textContent = label;
+        button.onclick = () => open(hero.nome);
+        actions.appendChild(button);
     });
+    HeroPage.render(page, hero, { record, actions });
+
+    try {
+        const rows = await ensureHeroRankRows();
+        const row = rows?.find(r => r.hero.nome === hero.nome);
+        record.textContent = row?.games
+            ? row.pct + '% de vitórias, ' + plural(row.wins, 'vitória', 'vitórias') + ' e ' + plural(row.losses, 'derrota', 'derrotas') + '. Posição ' + row.rank + ' no ranking.'
+            : 'Ainda sem partidas registradas.';
+    } catch (_) { record.textContent = 'Desempenho indisponível agora.'; }
 }
+
+// Tela "Ganha e perde contra": três blocos com uma linha por adversário.
+async function renderHeroMatchups(heroName) {
+    const title = document.getElementById('hero-matchups-title'), list = document.getElementById('hero-matchups-list');
+    title.textContent = heroName;
+    list.innerHTML = '<p class="waiting-text">Carregando confrontos…</p>';
+    try { await ensureHeroStatsCache(false); }
+    catch (_) { list.innerHTML = '<p class="waiting-text">Não foi possível carregar os confrontos. Verifique sua internet.</p>'; return; }
+    if (title.textContent !== heroName) return;
+    const matchups = computeHeroMatchups(heroName).filter(m => m.total > 0);
+    if (!matchups.length) { list.innerHTML = '<p class="waiting-text">Nenhum confronto registrado para este herói.</p>'; return; }
+    const groups = [['Ganha contra', 'good', m => m.pct > 50], ['Equilibrado', 'even', m => m.pct === 50], ['Perde contra', 'bad', m => m.pct < 50]];
+    list.replaceChildren(...groups.map(([label, tone, test]) => {
+        const rows = matchups.filter(test).sort((x, y) => (tone === 'bad' ? x.pct - y.pct : y.pct - x.pct) || y.total - x.total);
+        if (!rows.length) return '';
+        const section = document.createElement('section'), heading = document.createElement('h2'), grid = document.createElement('div');
+        section.className = 'matchup-group ' + tone;
+        heading.textContent = label + ' (' + rows.length + ')';
+        grid.className = 'matchup-grid';
+        rows.forEach(m => {
+            const row = document.createElement('button');
+            row.type = 'button'; row.className = 'matchup-row';
+            row.onclick = () => openHeroDetail(m.hero.nome);
+            const img = document.createElement('img'); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
+            if (m.hero.img) setThumb(img, m.hero.img, 120);
+            const text = document.createElement('span'), name = document.createElement('strong'), games = document.createElement('small');
+            name.textContent = m.hero.nome; games.textContent = plural(m.total, 'jogo', 'jogos');
+            text.append(name, games);
+            const pct = document.createElement('b'); pct.textContent = m.pct + '%';
+            row.append(img, text, pct); grid.appendChild(row);
+        });
+        section.append(heading, grid);
+        return section;
+    }));
+}
+
+function openHeroMatchups(heroName) {
+    suppressHistoryPush = true;
+    showScreen('screen-hero-matchups');
+    suppressHistoryPush = false;
+    navStack.push('screen-hero-matchups');
+    window.history.pushState({ appScreen: 'screen-hero-matchups', navIndex: navStack.length - 1, hero: heroName }, '', window.location.href);
+    renderHeroMatchups(heroName);
+}
+document.getElementById('btn-hero-matchups-back')?.addEventListener('click', () => window.history.back());
 
 // Abre a tela de um herói. Cada herói aberto vira uma entrada no histórico, então
 // Ranking > A > B > C volta na ordem certa: C > B > A > Ranking > início.
@@ -4375,9 +4318,6 @@ function openHeroDetail(heroName) {
     suppressHistoryPush = true;
     showScreen('screen-hero-stats');
     suppressHistoryPush = false;
-    document.getElementById('hero-stats-summary').style.display = 'none';
-    document.getElementById('btn-hero-matches').style.display = 'none';
-    document.getElementById('hero-stats-results').innerHTML = '';
     ensureHeroStatsCache(false); // já começa a baixar em segundo plano
 
     navStack.push('screen-hero-stats');
@@ -4387,16 +4327,9 @@ function openHeroDetail(heroName) {
     updateHeroBackButton();
 }
 
-// Quantos heróis seguidos há no topo da pilha (Ranking > A > B => 2)
-function heroStackDepth() {
-    let depth = 0;
-    for (let i = navStack.length - 1; i >= 0 && navStack[i] === 'screen-hero-stats'; i--) depth++;
-    return depth;
-}
-
 function updateHeroBackButton() {
     const btn = document.getElementById('btn-hero-stats-back');
-    if (btn) btn.innerText = heroStackDepth() > 1 ? '← Voltar' : '← Voltar ao Ranking';
+    if (btn) btn.innerText = navStack[navStack.length - 2] === 'screen-hero-rank' ? '← Voltar ao ranking' : '← Voltar';
 }
 
 // ============================================================
@@ -4500,7 +4433,6 @@ function openHeroMatches(heroName) {
     renderHeroMatches(heroName);
 }
 
-document.getElementById('btn-hero-matches')?.addEventListener('click', () => { if (currentHeroName) openHeroMatches(currentHeroName); });
 document.getElementById('btn-hero-matches-back')?.addEventListener('click', () => window.history.back());
 
 // ============================================================
@@ -4556,71 +4488,45 @@ function computeHeroRanking(stats) {
 }
 
 function renderHeroRank() {
-    const list = document.getElementById('rank-list');
+    const list = document.getElementById('rank-list'), podium = document.getElementById('rank-podium');
     if (!list || !heroRankRows) return;
     const q = document.getElementById('rank-filter').value.trim().toLowerCase();
-    const medals = { 1: '🥇', 2: '🥈', 3: '🥉' };
-    const frag = document.createDocumentFragment();
-
-    heroRankRows.forEach(r => {
-        if (q && !r.hero.nome.toLowerCase().includes(q) && String(r.hero.numero) !== q.replace(/^#/, '')) return;
-        const row = document.createElement('div');
-        row.className = 'rank-row' + (r.games === 0 ? ' nogames' : (r.rank <= 3 ? ' r' + r.rank : ''));
-        row.onclick = () => openHeroFromRank(r.hero.nome);
-
-        const pos = document.createElement('div');
-        pos.className = 'rank-pos';
-        pos.innerText = (r.games > 0 && medals[r.rank]) || ('#' + r.rank);
-        row.appendChild(pos);
-
-        if (r.hero.img) {
-            const img = document.createElement('img');
-            img.className = 'rank-img';
-            img.loading = 'lazy';
-            img.decoding = 'async';
-            img.alt = '';
-            img.src = r.hero.img;
-            row.appendChild(img);
-        }
-
-        const info = document.createElement('div');
-        info.className = 'rank-info';
-        const name = document.createElement('div');
-        name.className = 'rank-name';
-        name.innerText = heroNumberLabel(r.hero.nome);
-        const rec = document.createElement('div');
-        rec.className = 'rank-record';
-        rec.innerText = r.games ? (r.wins + 'V · ' + r.losses + 'D · ' + r.games + (r.games === 1 ? ' jogo' : ' jogos')) : 'sem jogos';
-        info.appendChild(name);
-        info.appendChild(rec);
-        row.appendChild(info);
-
-        const pct = document.createElement('div');
-        pct.className = 'rank-pct';
-        if (r.games) {
-            const color = r.pct >= 60 ? '#2ecc71' : (r.pct >= 45 ? '#f1c40f' : '#ff4757');
-            pct.style.color = color;
-            pct.innerText = r.pct + '%';
-            const bar = document.createElement('div');
-            bar.className = 'rank-bar';
-            const fill = document.createElement('i');
-            fill.style.width = r.pct + '%';
-            fill.style.background = color;
-            bar.appendChild(fill);
-            pct.appendChild(bar);
-        } else {
-            pct.innerText = '—';
-        }
-        row.appendChild(pct);
-        frag.appendChild(row);
-    });
-
-    list.innerHTML = '';
-    if (!frag.childNodes.length) {
-        list.innerHTML = '<p class="waiting-text">Nenhum herói encontrado.</p>';
-        return;
-    }
-    list.appendChild(frag);
+    const shown = heroRankRows.filter(r => !q || r.hero.nome.toLowerCase().includes(q) || String(r.hero.numero) === q.replace(/^#/, ''));
+    const tone = pct => pct >= 60 ? 'good' : pct >= 45 ? 'even' : 'bad';
+    const recordOf = r => r.games ? r.wins + 'V ' + r.losses + 'D' : 'Sem jogos';
+    const portrait = (r, width) => {
+        const img = document.createElement('img');
+        img.alt = ''; img.decoding = 'async'; img.loading = 'lazy';
+        if (r.hero.img) setThumb(img, r.hero.img, width);
+        return img;
+    };
+    // Pódio com as cartas dos três primeiros (some durante a busca)
+    const top = q ? [] : heroRankRows.filter(r => r.games > 0 && r.rank <= 3).slice(0, 3);
+    podium.hidden = top.length < 3;
+    podium.replaceChildren(...(top.length < 3 ? [] : [top[1], top[0], top[2]]).map(r => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'podium-hero place-' + r.rank; b.onclick = () => openHeroFromRank(r.hero.nome);
+        const place = document.createElement('span'), name = document.createElement('strong'), pct = document.createElement('b'), rec = document.createElement('small');
+        place.className = 'podium-place'; place.textContent = r.rank + 'º';
+        name.textContent = r.hero.nome; pct.textContent = r.pct + '%'; rec.textContent = recordOf(r);
+        b.append(portrait(r, 360), place, name, pct, rec);
+        return b;
+    }));
+    const rest = podium.hidden ? shown : shown.filter(r => !top.includes(r));
+    list.replaceChildren(...rest.map(r => {
+        const row = document.createElement('button');
+        row.type = 'button'; row.className = 'hero-rank-row' + (r.games ? '' : ' nogames'); row.onclick = () => openHeroFromRank(r.hero.nome);
+        const pos = document.createElement('span'), name = document.createElement('strong'), rec = document.createElement('small'),
+            bar = document.createElement('span'), fill = document.createElement('i'), pct = document.createElement('b');
+        pos.className = 'hr-pos'; pos.textContent = r.games ? r.rank + 'º' : '';
+        name.textContent = r.hero.nome; rec.textContent = recordOf(r);
+        bar.className = 'hr-bar'; fill.style.width = (r.games ? r.pct : 0) + '%'; bar.appendChild(fill);
+        pct.className = bar.className + '-pct'; pct.textContent = r.games ? r.pct + '%' : '';
+        if (r.games) row.classList.add(tone(r.pct));
+        row.append(pos, portrait(r, 120), name, rec, bar, pct);
+        return row;
+    }));
+    if (!shown.length) list.innerHTML = '<p class="waiting-text">Nenhum herói encontrado.</p>';
 }
 
 // restore=true: volta da tela de um herói mantendo a busca e a posição da lista.
@@ -4709,7 +4615,7 @@ function renderMatchupSlots() {
         if (hero) {
             if (hero.img) {
                 const img = document.createElement('img');
-                img.src = hero.img;
+                setThumb(img, hero.img, 360);
                 img.alt = hero.nome;
                 img.loading = 'lazy';
                 img.decoding = 'async';
@@ -4762,7 +4668,7 @@ function renderMatchupPickerList() {
             img.loading = 'lazy';
             img.decoding = 'async';
             img.alt = '';
-            img.src = p.img;
+            setThumb(img, p.img, 120);
             row.appendChild(img);
         }
         const info = document.createElement('div');
@@ -6159,7 +6065,7 @@ function formatTimestamp(ts) {
     }
 }
 
-const FEED_PAGE_SIZE = 5;
+const FEED_PAGE_SIZE = 6;
 let feedCurrentPage = 0;
 
 const PAGE_BUTTONS_GROUP_SIZE = 5;
@@ -6236,6 +6142,62 @@ function renderTournamentSummaryCard(post, id) {
     return card;
 }
 
+// Retratos dos heróis usados por um jogador; tocar abre a ficha do herói.
+function heroPortraits(names, width = 160) {
+    const wrap = document.createElement('div');
+    wrap.className = 'hero-portraits';
+    [...new Set(names.filter(n => n && n !== '?').map(CatalogReleases.canonicalHeroName))].forEach(name => {
+        const hero = heroObjectByName(name);
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = 'hero-portrait';
+        button.title = name; button.setAttribute('aria-label', 'Ver ' + name);
+        if (hero?.img) {
+            const img = document.createElement('img');
+            img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
+            setThumb(img, hero.img, width);
+            button.appendChild(img);
+        } else button.textContent = name.charAt(0);
+        button.disabled = !hero;
+        button.onclick = event => { event.stopPropagation(); HeroPage.openSheet(name); };
+        wrap.appendChild(button);
+    });
+    return wrap;
+}
+
+function feedSide(player, heroes) {
+    const side = document.createElement('div');
+    side.className = 'feed-side' + (player.won ? ' won' : '');
+    const text = document.createElement('div'), name = document.createElement('strong'), list = document.createElement('small');
+    name.textContent = (player.won ? '🏆 ' : '') + player.name;
+    list.textContent = [...new Set(heroes.filter(Boolean).map(CatalogReleases.canonicalHeroName))].join(', ');
+    text.append(name, list);
+    side.append(heroPortraits(heroes), text);
+    return side;
+}
+
+function feedDuel(post, participants, combats) {
+    const row = document.createElement('div');
+    row.className = 'feed-duel';
+    const heroesOf = i => {
+        const used = combats.map(c => i === 0 ? c.p1Hero : c.p2Hero).filter(h => h && h !== '?');
+        return used.length ? used : [participants[i].hero];
+    };
+    const wins = i => combats.filter(c => c.winnerName === participants[i].name).length;
+    const score = document.createElement('div');
+    score.className = 'feed-score';
+    score.textContent = post.mode === 'bestof3' ? wins(0) + ' × ' + wins(1)
+        : participants.some(p => p.won) ? (participants[0].won ? '1 × 0' : '0 × 1') : 'Empate';
+    row.append(feedSide(participants[0], heroesOf(0)), score, feedSide(participants[1], heroesOf(1)));
+    return row;
+}
+
+function feedRoster(participants) {
+    const row = document.createElement('div');
+    row.className = 'feed-roster';
+    participants.slice().sort((a, b) => Number(!!b.won) - Number(!!a.won)).forEach(p => row.appendChild(feedSide(p, [p.hero])));
+    return row;
+}
+
 function renderFeed(posts) {
     const list = document.getElementById('home-feed-list');
     const paginationEl = document.getElementById('home-feed-pagination');
@@ -6264,72 +6226,35 @@ function renderFeed(posts) {
             return;
         }
         const post = PlayerIdentity.displayPost(rawPost, playerNameAliases);
-        const div = document.createElement('div');
+        const div = document.createElement('article');
         div.className = 'feed-post';
+        const participants = post.participants || [], combats = post.combats || [];
+        div.appendChild(participants.length === 2 ? feedDuel(post, participants, combats) : feedRoster(participants));
 
-        // Linha do topo: chips dos jogadores + botão de apagar
-        const topRow = document.createElement('div');
-        topRow.className = 'feed-post-top';
+        const info = document.createElement('div');
+        info.className = 'feed-info';
+        const addInfo = text => { const span = document.createElement('span'); span.textContent = text; info.appendChild(span); };
+        if (post.mode === 'bestof3') addInfo('Melhor de 3');
+        if (post.durationMs) addInfo('⏱️ ' + formatDuration(post.durationMs));
+        const maps = [...new Set(combats.map(c => c.mapName).filter(Boolean).map(CatalogReleases.canonicalMapName))];
+        if (maps.length) addInfo('🗺️ ' + maps.join(', '));
+        const note = participants[0]?.note;
+        if (note && !(participants.length === 2 && /^\d+\s*x\s*\d+$/i.test(note))) addInfo(note);
+        addInfo(formatTimestamp(post.timestamp));
+        div.appendChild(info);
 
-        const participants = post.participants || [];
-        if (participants.length > 0) {
-            const chipsRow = document.createElement('div');
-            chipsRow.className = 'feed-participants';
-            const isBestOf3 = post.mode === 'bestof3';
-            const combats = post.combats || [];
-            participants.forEach((p, i) => {
-                const chip = document.createElement('span');
-                chip.className = 'feed-chip ' + (p.colorClass || '') + (p.won ? '' : ' feed-chip-loser');
-
-                if (isBestOf3) {
-                    // Heróis com os quais ESTE jogador venceu cada combate da série
-                    // (participants[0] = jogador 1 / p1Hero, participants[1] = jogador 2 / p2Hero
-                    // em todos os combates registrados, independente de quem venceu a série).
-                    const winHeroes = combats
-                        .filter(c => c.winnerName === p.name)
-                        .map(c => CatalogReleases.canonicalHeroName(i === 0 ? c.p1Hero : c.p2Hero))
-                        .filter(Boolean);
-
-                    const trophies = winHeroes.length > 0 ? '🏆'.repeat(winHeroes.length) + ' ' : '';
-                    const heroesText = winHeroes.length > 0
-                        ? ' · venceu com ' + winHeroes.join(', ')
-                        : ' · ' + CatalogReleases.canonicalHeroName(p.hero);
-                    chip.innerText = trophies + p.name + heroesText;
-                } else {
-                    chip.innerText = (p.won ? '🏆 ' : '') + p.name + ' · ' + CatalogReleases.canonicalHeroName(p.hero);
-                }
-
-                chipsRow.appendChild(chip);
-            });
-            topRow.appendChild(chipsRow);
-        } else {
-            topRow.appendChild(document.createElement('span'));
-        }
-
-        const editBtn = document.createElement('button');
-        editBtn.type = 'button';
-        editBtn.className = 'feed-delete-btn feed-edit-btn';
-        editBtn.innerText = '✏️';
         const tournamentCode = String(post.tournament?.code || '');
         const isTournament = /^[A-Z2-9]{8}$/.test(tournamentCode);
-        editBtn.title = isTournament ? 'Abrir torneio para corrigir' : 'Editar ou excluir partida';
-        editBtn.setAttribute('aria-label', editBtn.title);
-        editBtn.onclick = () => isTournament && window.openTournamentByCode
-            ? window.openTournamentByCode(tournamentCode) : openMatchEdit(postId);
-        topRow.appendChild(editBtn);
-
-        div.appendChild(topRow);
-
-        if (post.tournament && /^[A-Z2-9]{8}$/.test(String(post.tournament.code || ''))) {
-            const tournamentLink = document.createElement('a');
+        if (isTournament) {
+            const link = document.createElement('a');
             const url = new URL(window.location.href);
             url.search = ''; url.hash = '';
-            url.searchParams.set('tournament', post.tournament.code);
-            tournamentLink.href = url.toString();
-            tournamentLink.className = 'feed-tournament-link';
-            tournamentLink.textContent = '🏆 ' + (post.tournament.title || post.tournament.code) + ' · ' +
+            url.searchParams.set('tournament', tournamentCode);
+            link.href = url.toString();
+            link.className = 'feed-tournament-link';
+            link.textContent = '🏆 ' + (post.tournament.title || tournamentCode) + ' · ' +
                 (post.tournament.stage || ('Rodada ' + post.tournament.round + ' · Combate ' + post.tournament.fight));
-            div.appendChild(tournamentLink);
+            div.appendChild(link);
         } else if (typeof post.tournamentLabel === 'string' && post.tournamentLabel.trim()) {
             const label = document.createElement('span');
             label.className = 'feed-tournament-link';
@@ -6337,34 +6262,26 @@ function renderFeed(posts) {
             div.appendChild(label);
         }
 
-        if (participants[0] && participants[0].note) {
-            const note = document.createElement('span');
-            note.className = 'feed-post-note';
-            note.innerText = participants[0].note;
-            div.appendChild(note);
-        }
-
-        if (post.durationMs != null) {
-            const durationSpan = document.createElement('span');
-            durationSpan.className = 'feed-post-note';
-            durationSpan.innerText = '⏱️ Tempo total: ' + formatDuration(post.durationMs);
-            div.appendChild(durationSpan);
-        }
-
-        // Detalhamento de cada combate (útil sobretudo na melhor de 3, que pode ter até 3 combates)
-        const combats = post.combats || [];
-        if (combats.length > 0) {
-            const combatsBox = document.createElement('div');
-            combatsBox.className = 'feed-combats';
+        if (combats.length > 1) {
+            const box = document.createElement('details'), summary = document.createElement('summary');
+            box.className = 'feed-combats';
+            summary.textContent = 'Ver os ' + combats.length + ' combates';
+            box.appendChild(summary);
             combats.forEach(c => {
                 const row = document.createElement('div');
                 row.className = 'feed-combat-row';
-                const matchup = (c.p1Hero && c.p2Hero) ? (CatalogReleases.canonicalHeroName(c.p1Hero) + ' vs ' + CatalogReleases.canonicalHeroName(c.p2Hero) + ' — ') : '';
-                const mapTag = c.mapName ? (' 🗺️ ' + CatalogReleases.canonicalMapName(c.mapName)) : '';
-                row.innerText = 'Combate ' + c.round + ': ' + matchup + '🏆 ' + c.winnerName + ' (' + formatDuration(c.durationMs || 0) + ')' + mapTag;
-                combatsBox.appendChild(row);
+                const side = (hero, won) => {
+                    const span = document.createElement('span');
+                    span.className = won ? 'won' : '';
+                    span.textContent = hero ? CatalogReleases.canonicalHeroName(hero) : '?';
+                    return span;
+                };
+                const middle = document.createElement('small');
+                middle.textContent = [formatDuration(c.durationMs || 0), c.mapName && CatalogReleases.canonicalMapName(c.mapName)].filter(Boolean).join(', ');
+                row.append(side(c.p1Hero, c.winnerName === participants[0]?.name), middle, side(c.p2Hero, c.winnerName === participants[1]?.name));
+                box.appendChild(row);
             });
-            div.appendChild(combatsBox);
+            div.appendChild(box);
         }
 
         // Texto livre escrito por quem postou (ou resumo antigo, para posts anteriores a essa versão)
@@ -6376,17 +6293,16 @@ function renderFeed(posts) {
             div.appendChild(desc);
         }
 
-        const time = document.createElement('span');
-        time.className = 'feed-post-time';
-        time.innerText = formatTimestamp(post.timestamp);
-        div.appendChild(time);
+        const feedActions = document.createElement('div');
+        feedActions.className = 'feed-actions';
 
         const bgStatsBtn = document.createElement('button');
         bgStatsBtn.type = 'button';
         bgStatsBtn.className = 'btn-secondary feed-bgstats-btn';
-        bgStatsBtn.innerText = 'Enviar para o BG Stats';
+        bgStatsBtn.innerText = '📤 BG Stats';
+        bgStatsBtn.title = 'Enviar para o BG Stats';
         bgStatsBtn.onclick = () => downloadBgStatsFile(createBgStatsPlayFileFromFeed(post), 'Unmatched-partida-' + postId + '.bgsplay');
-        div.appendChild(bgStatsBtn);
+        feedActions.appendChild(bgStatsBtn);
 
         // Comentários: área recolhível, fechada por padrão
         const comments = post.comments
@@ -6466,7 +6382,17 @@ function renderFeed(posts) {
             setToggleLabel(!isOpen);
         };
 
-        div.appendChild(toggleBtn);
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'btn-secondary feed-edit-btn';
+        editBtn.innerText = '✏️';
+        editBtn.title = isTournament ? 'Abrir torneio para corrigir' : 'Editar ou excluir partida';
+        editBtn.setAttribute('aria-label', editBtn.title);
+        editBtn.onclick = () => isTournament && window.openTournamentByCode
+            ? window.openTournamentByCode(tournamentCode) : openMatchEdit(postId);
+        feedActions.prepend(toggleBtn);
+        feedActions.appendChild(editBtn);
+        div.appendChild(feedActions);
         div.appendChild(commentsSection);
 
         list.appendChild(div);
@@ -6813,7 +6739,7 @@ function renderQuickCombat() {
 
             if (p.hero.img) {
                 const img = document.createElement('img');
-                img.src = p.hero.img;
+                setThumb(img, p.hero.img, 360);
                 img.alt = p.hero.nome;
                 card.appendChild(img);
             }
@@ -7113,21 +7039,87 @@ function showQuickResult(elapsed) {
 }
 
 // ============================================================
-// CARTAS EM DESTAQUE NA TELA INICIAL (três heróis ao acaso; toque embaralha)
+// CARROSSEL DA TELA INICIAL: todos os heróis, em ordem sorteada
 // ============================================================
-function dealHomeCards() {
-    const stage = document.getElementById('home-deal');
+// Arraste para os lados, use as setas ou toque em uma carta lateral.
+// Tocar na carta do centro abre a página do herói.
+function setupHomeCarousel() {
+    const stage = document.getElementById('home-deal'), label = document.getElementById('home-deal-name');
     if (!stage) return;
-    const shown = new Set([...stage.children].map(c => c.dataset.hero));
-    const heroes = HeroDraw.shuffle(PERSONAGENS.filter(h => h.img && !shown.has(h.nome)), secureRandomInt).slice(0, 3);
-    stage.replaceChildren(...heroes.map(hero => {
-        const card = document.createElement('span'), img = document.createElement('img');
-        card.className = 'home-card'; card.dataset.hero = hero.nome; card.dataset.name = hero.nome;
-        img.src = hero.img; img.alt = ''; img.decoding = 'async';
-        img.onerror = () => img.remove();
-        card.appendChild(img);
-        return card;
-    }));
+    let heroes = HeroDraw.shuffle(PERSONAGENS.filter(h => h.img), secureRandomInt);
+    let pos = 0, frame = 0, drag = null;
+    const cards = new Map(), still = matchMedia('(prefers-reduced-motion: reduce)');
+    const at = i => heroes[((i % heroes.length) + heroes.length) % heroes.length];
+    function draw() {
+        const width = stage.querySelector('.home-card')?.offsetWidth || 200, center = Math.round(pos);
+        for (const [i, card] of cards) if (Math.abs(i - center) > 3) { card.remove(); cards.delete(i); }
+        for (let i = center - 3; i <= center + 3; i++) {
+            let card = cards.get(i);
+            if (!card) {
+                const hero = at(i), img = document.createElement('img');
+                card = document.createElement('div'); card.className = 'home-card'; card.dataset.name = hero.nome; card.dataset.i = i;
+                img.alt = ''; img.draggable = false; img.decoding = 'async';
+                setThumb(img, hero.img, 440, () => img.remove());
+                card.appendChild(img); stage.appendChild(card); cards.set(i, card);
+            }
+            const d = i - pos, far = Math.abs(d), x = Math.sign(d) * (Math.min(far, 1) * .46 + Math.max(far - 1, 0) * .3) * width;
+            card.style.transform = 'translate(' + x + 'px,' + Math.min(far, 2.5) * 12 + 'px) rotate(' + Math.max(-20, Math.min(20, d * 9)) + 'deg) scale(' + (1 - Math.min(far, 3) * .08) + ')';
+            card.style.zIndex = 100 - Math.round(far * 10);
+            card.style.opacity = far > 2 ? Math.max(0, 3 - far) : 1;
+        }
+        if (label.textContent !== at(center).nome) label.textContent = at(center).nome;
+    }
+    function goTo(target) {
+        cancelAnimationFrame(frame);
+        if (still.matches) { pos = target; draw(); return; }
+        const step = () => {
+            pos += (target - pos) * .16;
+            if (Math.abs(target - pos) < .002) { pos = target; draw(); return; }
+            draw(); frame = requestAnimationFrame(step);
+        };
+        frame = requestAnimationFrame(step);
+    }
+    stage.addEventListener('pointerdown', e => {
+        if (e.button) return;
+        cancelAnimationFrame(frame);
+        drag = { id: e.pointerId, x: e.clientX, from: pos, moved: false, lastX: e.clientX, lastT: e.timeStamp, speed: 0, target: e.target.closest('.home-card') };
+        stage.setPointerCapture(e.pointerId);
+    });
+    stage.addEventListener('pointermove', e => {
+        if (!drag || drag.id !== e.pointerId) return;
+        const dx = e.clientX - drag.x, width = (stage.querySelector('.home-card')?.offsetWidth || 200) * .55;
+        if (!drag.moved && Math.abs(dx) < 6) return;
+        drag.moved = true; stage.classList.add('dragging');
+        const dt = Math.max(1, e.timeStamp - drag.lastT);
+        drag.speed = drag.speed * .6 + (e.clientX - drag.lastX) / dt * .4; drag.lastX = e.clientX; drag.lastT = e.timeStamp;
+        pos = drag.from - dx / width; drag.width = width; draw();
+    });
+    const release = e => {
+        if (!drag || drag.id !== e.pointerId) return;
+        const d = drag; drag = null; stage.classList.remove('dragging');
+        if (d.moved) {
+            const fling = e.type === 'pointerup' && e.timeStamp - d.lastT < 80 ? d.speed * 260 / d.width : 0;
+            goTo(Math.round(pos - Math.max(-6, Math.min(6, fling))));
+            return;
+        }
+        if (e.type !== 'pointerup' || !d.target) { goTo(Math.round(pos)); return; }
+        const i = Number(d.target.dataset.i);
+        if (i === Math.round(pos)) openHeroDetail(at(i).nome); else goTo(i);
+    };
+    stage.addEventListener('pointerup', release);
+    stage.addEventListener('pointercancel', release);
+    stage.addEventListener('keydown', e => {
+        const center = Math.round(pos);
+        if (e.key === 'ArrowLeft') goTo(center - 1);
+        else if (e.key === 'ArrowRight') goTo(center + 1);
+        else if (e.key === 'Enter') openHeroDetail(at(center).nome);
+        else return;
+        e.preventDefault();
+    });
+    document.getElementById('home-deal-prev').onclick = () => goTo(Math.round(pos) - 1);
+    document.getElementById('home-deal-next').onclick = () => goTo(Math.round(pos) + 1);
+    window.addEventListener('resize', draw);
+    draw(); draw();
 }
 
 // ============================================================
@@ -7141,8 +7133,7 @@ window.addEventListener('DOMContentLoaded', () => {
     // Lançamentos oficiais estão disponíveis mesmo antes da conexão com o banco.
     applyCatalogReleases({});
     watchBusyHeroes();
-    dealHomeCards();
-    document.getElementById('home-deal').onclick = dealHomeCards;
+    setupHomeCarousel();
     // Liberações de futuras caixas e tamanhos confirmados no servidor.
     db.ref(CatalogReleases.path).on('value', snap => applyCatalogReleases(snap.val()), () => {});
     document.getElementById('btn-go-create').onclick = () => openBoxSelect('room');
@@ -7159,7 +7150,7 @@ window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btn-back-add-match').onclick = () => showScreen('screen-tools');
     document.getElementById('btn-submit-add-match').onclick = submitAddMatch;
     document.getElementById('btn-hero-stats-back').onclick = () => {
-        if (heroStackDepth() > 1) window.history.back(); else goToHeroRank(true);
+        if (navStack.length > 1) window.history.back(); else goToHeroRank(true);
     };
     document.getElementById('btn-quick-back').onclick = () => showScreen('screen-box-select');
     document.getElementById('btn-quick-start').onclick = startQuickDraft;

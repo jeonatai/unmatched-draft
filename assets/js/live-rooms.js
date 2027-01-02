@@ -331,13 +331,20 @@
 
     function renderPlayer(player, statuses) {
         const row = element('div', 'live-player');
+        const hero = player.hero && typeof heroObjectByName === 'function' ? heroObjectByName(player.hero) : null;
+        if (hero?.img) {
+            const img = element('img', 'live-player-art'); img.alt = ''; img.decoding = 'async';
+            setThumb(img, hero.img, 160); row.append(img);
+        } else row.append(element('span', 'live-player-art is-empty', player.hero ? player.name.charAt(0) : '?'));
         const heading = element('div', 'live-player-heading');
         const status = statuses[player.index] || 'unknown';
         const labels = { online: 'Online', offline: 'Offline', unknown: 'Sem confirmação' };
         heading.append(element('strong', 'live-player-name', player.name));
         heading.append(element('span', 'live-player-status is-' + status, labels[status]));
-        row.append(heading);
-        if (player.hero) row.append(element('span', 'live-player-hero', player.hero));
+        const text = element('div', 'live-player-text');
+        text.append(heading);
+        row.append(text);
+        if (player.hero) text.append(element('span', 'live-player-hero', player.hero));
         return row;
     }
 
@@ -387,7 +394,7 @@
             details.roster.forEach((name, index) => roster.append(renderPlayer({ name, index }, statuses)));
             card.append(roster);
         }
-        if (!details.revealed) {
+        if (!details.revealed && details.sides.length) {
             card.append(element('p', 'live-visibility-note', 'Os heróis aparecem quando o combate começa.'));
         }
 

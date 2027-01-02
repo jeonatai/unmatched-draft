@@ -17,6 +17,9 @@ const CHANGELOG = {
                 { icon: '♻️', text: 'Heróis banidos voltam na hora ao sorteio das outras salas. Os que sobram do draft voltam quando cada jogador fecha sua escolha.' },
                 { icon: '📦', text: 'A tela de caixas mostra quantos personagens estão livres agora e quantos estão em uso em outras salas.' },
                 { icon: '🔁', text: 'A revanche evita repetir os personagens da partida anterior.' },
+                { icon: '🃏', text: 'Cada herói tem uma página com miniatura, carta que vira, baralho com nomes em português e estatísticas. Nas salas, toque no "i" da carta para consultar.' },
+                { icon: '⚔️', text: 'Na Melhor de 3, o primeiro combate sorteia quem começa. Nos seguintes, quem venceu o combate anterior escolhe.' },
+                { icon: '⚡', text: 'Imagens muito mais leves e feed que aparece na hora.' },
                 { icon: '🎨', text: 'Visual novo, com as cartas inteiras no draft, etapas no topo e seus personagens visíveis enquanto você espera.' }
             ]
         },
